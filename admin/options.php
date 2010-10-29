@@ -107,7 +107,7 @@ class RvyOptionUI {
 	
 function rvy_options( $sitewide = false, $customize_defaults = false ) {
 
-if ( ! current_user_can( 'manage_options' ) || ( $sitewide && ! is_site_admin() ) )
+if ( ! current_user_can( 'manage_options' ) || ( $sitewide && ! is_super_admin() ) )
 	wp_die(__awp('Cheatin&#8217; uh?'));
 
 if ( $sitewide )
@@ -256,7 +256,7 @@ if ( rvy_get_option('display_hints', $sitewide, $customize_defaults) ) {
 	echo '<div class="rs-optionhint">';
 	_e('This page enables <strong>optional</strong> adjustment of Revisionary\'s features. For most installations, the default settings are fine.', 'revisionary');
 	
-	if ( IS_MU_RVY && is_site_admin() ) {
+	if ( IS_MU_RVY && is_super_admin() ) {
 		if ( $sitewide ) {
 			if ( ! $customize_defaults ) {
 				$link_open = "<a href='admin.php?page=rvy-options'>";
@@ -326,7 +326,7 @@ $pending_revisions_available || $scheduled_revisions_available ) :
 		
 		<?php 
 		if( $pending_revisions_available ) {
-			$subcaption = ( defined('SCOPER_VERSION') && $group = ScoperAdminLib::get_group_by_name( '[Scheduled Revision Monitors]' ) ) ?
+			$subcaption = ( defined('SCOPER_VERSION') && $group = ScoperAdminLib::get_group_by_name( '[Pending Revision Monitors]' ) ) ?
 				sprintf( " &bull;&nbsp;<a href='%s'>" . __('select recipients', 'revisionary') . "</a>", "admin.php?page=rs-groups&mode=edit&id=$group->ID" ) : '';
 			
 			// TODO: $ui->option_dropdown() method
@@ -380,7 +380,7 @@ $pending_revisions_available || $scheduled_revisions_available ) :
 		if( $scheduled_revisions_available ) {
 			echo '<br />';
 					
-			$subcaption = ( defined('SCOPER_VERSION') && $group = ScoperAdminLib::get_group_by_name( '[Pending Revision Monitors]' ) ) ?
+			$subcaption = ( defined('SCOPER_VERSION') && $group = ScoperAdminLib::get_group_by_name( '[Scheduled Revision Monitors]' ) ) ?
 				sprintf( " &bull;&nbsp;<a href='%s'>" . __('select recipients', 'revisionary') . "</a>", "admin.php?page=rs-groups&mode=edit&id=$group->ID" ) : '';
 
 			$hint = '';

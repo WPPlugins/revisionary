@@ -87,7 +87,7 @@ function agp_date_i18n( $datef, $timestamp ) {
 // Role Scoper < 1.1 was missing function_exists check for awp_user_can
 if ( ! function_exists('agp_user_can') ) {
 function agp_user_can($reqd_caps, $object_id = 0, $user_id = 0, $args = array() ) {
-	if ( function_exists('is_site_admin') && is_site_admin() ) 
+	if ( function_exists('is_super_admin') && is_super_admin() ) 
 		return true;
 
 	// $args supports 'skip_revision_allowance'.  For now, skip array_merge with defaults, for perf
@@ -101,6 +101,11 @@ function agp_user_can($reqd_caps, $object_id = 0, $user_id = 0, $args = array() 
 			return false;
 	}
 
+	if ( ! empty( $args['skip_revision_allowance'] ) ) {
+		global $revisionary;
+		$revisionary->skip_revision_allowance = true;	// this will affect the behavior of Role Scoper's user_has_cap filter
+	}
+
 	$reqd_caps = (array) $reqd_caps;
 	$check_caps = $reqd_caps;
 	foreach ( $check_caps as $cap_name ) {
@@ -108,11 +113,6 @@ function agp_user_can($reqd_caps, $object_id = 0, $user_id = 0, $args = array() 
 			$reqd_caps = array_diff( $reqd_caps, array($cap_name) );
 			$reqd_caps = array_unique( array_merge( $reqd_caps, $meta_caps ) );
 		}
-	}
-	
-	if ( ! empty( $args['skip_revision_allowance'] ) ) {
-		global $revisionary;
-		$revisionary->skip_revision_allowance = true;	// this will affect the behavior of Role Scoper's user_has_cap filter
 	}
 	
 	if ( defined('SCOPER_VERSION') && ( 'blog' == $object_id ) ) {

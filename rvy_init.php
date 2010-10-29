@@ -2,6 +2,8 @@
 if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
 	die();
 
+if ( ! awp_ver( '3.0' ) )
+	require_once( 'wp-legacy_rvy.php' );
 function rvy_activate() {
 	rvy_add_revisor_role();
 	

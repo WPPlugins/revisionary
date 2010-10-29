@@ -148,11 +148,6 @@ function rvy_revision_approve() {
 					$pending_mail = (array) get_option( 'pending_mail_rvy' );
 					$pending_mail []= array( 'to' => $to_addresses, 'title' => $title, 'message' => $message );	
 					update_option( 'pending_mail_rvy', $pending_mail );
-
-					// asynchronous secondary site call to avoid delays
-					rvy_log_async_request('process_mail');
-					$url = site_url( 'index.php?action=process_mail' );
-					wp_remote_post( $url, array('timeout' => 0.1, 'blocking' => false, 'sslverify' => apply_filters('https_local_ssl_verify', true)) );
 				} else
 					rvy_mail( $author->user_email, $title, $message );
 			}
@@ -179,19 +174,22 @@ function rvy_revision_approve() {
 				$to_addresses = (array) $author->user_email;
 
 				if ( ini_get( 'allow_url_fopen' ) && rvy_get_option('async_email') ) {					
-					$pending_mail = (array) get_option( 'pending_mail_rvy' );
+					if ( empty($pending_mail) )
+						$pending_mail = (array) get_option( 'pending_mail_rvy' );
+
 					$pending_mail []= array( 'to' => $to_addresses, 'title' => $title, 'message' => $message );	
 					update_option( 'pending_mail_rvy', $pending_mail );
-
-					// asynchronous secondary site call to avoid delays
-					rvy_log_async_request('process_mail');
-					$url = site_url( 'index.php?action=process_mail' );
-					wp_remote_post( $url, array('timeout' => 0.1, 'blocking' => false, 'sslverify' => apply_filters('https_local_ssl_verify', true)) );
 				} else
 					rvy_mail( $author->user_email, $title, $message );
 			}
 		}
 		
+		if ( ! empty($pending_mail) ) {
+			// asynchronous secondary site call to avoid delays
+			rvy_log_async_request('process_mail');
+			$url = site_url( 'index.php?action=process_mail' );
+			wp_remote_post( $url, array( 'timeout' => 0.1, 'blocking' => false, 'sslverify' => apply_filters('https_local_ssl_verify', true ) ) );
+		}
 		
 		// possible TODO: support redirect back to WP post/page edit
 		//$redirect = add_query_arg( $query_args, get_edit_post_link( $post->ID, 'url' ) );

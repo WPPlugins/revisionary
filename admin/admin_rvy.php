@@ -1,4 +1,11 @@
 <?php
+/**
+ * admin_rvy.php
+ * 
+ * @author 		Kevin Behrens
+ * @copyright 	Copyright 2010
+ * 
+ */
 // menu icons by Jonas Rask: http://www.jonasraskdesign.com/
 if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
 	die();
