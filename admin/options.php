@@ -367,7 +367,6 @@ $pending_revisions_available || $scheduled_revisions_available ) :
 			
 			$hint = '';
 			$ui->option_checkbox( 'pending_rev_notify_revisor', $tab, $section, $hint, '' );
-			
 			echo '<br />';
 			
 			$hint = '';

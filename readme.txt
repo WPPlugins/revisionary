@@ -4,9 +4,9 @@ Donate link: http://agapetry.net/news/introducing-role-scoper/#role-scoper-downl
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 2.7
 Tested up to: 3.0.1
-Stable Tag: 1.0.8
+Stable Tag: 1.0.9
 
-Enables qualified users to submit changes to currently published posts or pages.  These changes, if approved by an Editor, can be published immediately or scheduled for future publication.
+Moderated editing of published content.  Following approval by an editor, the revision can be published immediately or scheduled.
 
 == Description ==
 
@@ -51,6 +51,11 @@ Revisionary can be installed automatically via the Plugins tab in your blog admi
 
 
 == Changelog ==
+
+= 1.0.9 - 2 Nov 2010 =
+* BugFix : Revision Edit link from Edit Posts/Pages listing led to uneditable revision display
+* BugFix : Revision Approval notices were not sent if "always send" option enabled
+
 
 = 1.0.8 - 29 Oct 2010 =
 * BugFix : Revision Approval emails were not sent reliably with "Asynchronous Email" option enabled (since 1.0)

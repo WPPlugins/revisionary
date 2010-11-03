@@ -57,6 +57,8 @@ if ( ! $revision_id && ! $left && ! $right ) {
 
 $revision_status_captions = array( 'inherit' => __( 'Past', 'revisionary' ), 'pending' => __awp('Pending', 'revisionary'), 'future' => __awp( 'Scheduled', 'revisionary' ) );
 
+if( 'edit' == $action )
+	$action = 'view';
 switch ( $action ) :
 case 'diff' :
 	if ( !$left_revision  = get_post( $left ) )

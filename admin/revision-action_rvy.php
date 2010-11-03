@@ -71,6 +71,8 @@ function rvy_revision_approve() {
 	$revision_id = $_GET['revision'];
 	$redirect = '';
 	
+	$blogname = wp_specialchars_decode( get_option('blogname'), ENT_QUOTES );
+	
 	do {
 		if ( !$revision = wp_get_post_revision( $revision_id ) )
 			break;
@@ -125,7 +127,7 @@ function rvy_revision_approve() {
 		if ( $db_action && ( $post->post_author != $revision->post_author ) && rvy_get_option( 'rev_approval_notify_author' ) ) {
 			$type_caption = ( 'page' == $post->post_type ) ? __('page') : __('post');
 			
-			$title = sprintf(__('[%s] Revision Approval Notice', 'revisionary' ), get_option('blogname'));
+			$title = sprintf(__('[%s] Revision Approval Notice', 'revisionary' ), $blogname );
 				
 			$message = sprintf( __('A revision to your %1$s "%2$s" has been approved.', 'revisionary' ), $type_caption, $post->post_title ) . "\r\n\r\n";
 			
@@ -157,7 +159,7 @@ function rvy_revision_approve() {
 		if ( $db_action && rvy_get_option( 'rev_approval_notify_revisor' ) ) {
 			$type_caption = ( 'page' == $post->post_type ) ? __('page') : __('post');
 			
-			$title = sprintf(__('[%s] Revision Approval Notice', 'revisionary' ), get_option('blogname'));
+			$title = sprintf( __('[%s] Revision Approval Notice', 'revisionary' ), $blogname );
 				
 			$message = sprintf( __('The revision you submitted for the %1$s "%2$s" has been approved.', 'revisionary' ), $type_caption, $revision->post_title ) . "\r\n\r\n";
 			if ( $scheduled ) {
@@ -531,6 +533,8 @@ function rvy_publish_scheduled_revisions() {
 
 	if ( $results = $wpdb->get_results( "SELECT * FROM $wpdb->posts WHERE post_type = 'revision' AND post_status = 'future' AND post_date_gmt <= '$time_gmt' ORDER BY post_date_gmt DESC" ) ) {
 
+		$blogname = wp_specialchars_decode( get_option('blogname'), ENT_QUOTES );
+		
 		foreach ( $results as $row ) {
 			
 			if ( ! isset($restored_post_ids[$row->post_parent]) ) {
@@ -556,7 +560,7 @@ function rvy_publish_scheduled_revisions() {
 				if ( rvy_get_option( 'publish_scheduled_notify_revisor' ) ) {
 					$type_caption = ( $post && ( 'page' == $post->post_type ) ) ? __('page') : __('post');
 					
-					$title = sprintf(__('[%s] Scheduled Revision Publication Notice', 'revisionary' ), get_option('blogname'));
+					$title = sprintf(__('[%s] Scheduled Revision Publication Notice', 'revisionary' ), $blogname );
 					
 					$message = sprintf( __('The scheduled revision you submitted for the %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $row->post_title ) . "\r\n\r\n";
 					
@@ -570,7 +574,7 @@ function rvy_publish_scheduled_revisions() {
 				if ( ( $post->post_author != $revision->post_author ) && rvy_get_option( 'publish_scheduled_notify_author' ) ) {
 					$type_caption = ( $post && ( 'page' == $post->post_type ) ) ? __('page') : __('post');
 					
-					$title = sprintf(__('[%s] Scheduled Revision Publication Notice', 'revisionary' ), get_option('blogname'));
+					$title = sprintf(__('[%s] Scheduled Revision Publication Notice', 'revisionary' ), $blogname );
 					
 					$message = sprintf( __('A scheduled revision to your %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $post->post_title ) . "\r\n\r\n";
 					
@@ -588,7 +592,7 @@ function rvy_publish_scheduled_revisions() {
 				if ( rvy_get_option( 'publish_scheduled_notify_admin' ) ) {
 					$type_caption = ( ! empty($post) && 'page' == $post->post_type ) ? __('page') : __('post');
 					
-					$title = sprintf(__('[%s] Scheduled Revision Publication'), get_option('blogname'));
+					$title = sprintf(__('[%s] Scheduled Revision Publication'), $blogname );
 					
 					$message = sprintf( __('A scheduled revision to the %1$s "%2$s" has been published.'), $type_caption, $row->post_title ) . "\r\n\r\n";
 					

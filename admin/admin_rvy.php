@@ -166,10 +166,10 @@ class RevisionaryAdmin
 			//wp_print_scripts( array( 'post' ) );	 // WP 2.9 broke this for Revisionary usage; manually insert pertinent scripts below instead
 			echo "\n" . "<script type='text/javascript' src='" . RVY_URLPATH . "/admin/revision-edit.js'></script>";
 			
-			if ( ( empty( $_GET['action'] ) || 'view' == $_GET['action'] ) && ! empty( $_GET['revision'] ) ) {
+			if ( ( empty( $_GET['action'] ) || in_array( $_GET['action'], array( 'view', 'edit' ) ) ) && ! empty( $_GET['revision'] ) ) {
 				if ( $revision =& get_post( $_GET['revision'] ) ) {
 					if ( ( 'revision' != $revision->post_type ) || $post =& get_post( $revision->post_parent ) ) {
-				
+
 						// determine if tinymce textarea should be editable for displayed revision
 						global $current_user;
 
@@ -563,7 +563,8 @@ jQuery(document).ready( function($) {
 			if ( $admin_notify || $author_notify ) {
 				$type_caption = ( 'page' == $object_type ) ? __('page') : __('post');
 				
-				$title = sprintf(__('[%s] Pending Revision Notification', 'revisionary'), get_option('blogname'));
+				$blogname = wp_specialchars_decode( get_option('blogname'), ENT_QUOTES );
+				$title = sprintf( __('[%s] Pending Revision Notification', 'revisionary'), $blogname );
 				
 				$message = sprintf( __('A pending revision to the %1$s "%2$s" has been submitted.', 'revisionary'), $type_caption, $post_arr['post_title'] ) . "\r\n\r\n";
 				
@@ -575,7 +576,7 @@ jQuery(document).ready( function($) {
 				
 					
 				// establish the publisher recipients
-				if ( $admin_notify && ('always' != $admin_notify ) && ! empty($post_arr['prev_cc_user']) ) {
+				if ( $admin_notify && ! empty($post_arr['prev_cc_user']) ) {
 					if ( defined( 'SCOPER_VERSION' ) && ! defined( 'SCOPER_DEFAULT_MONITOR_GROUPS' ) ) {
 						global $scoper;
 						
@@ -604,8 +605,10 @@ jQuery(document).ready( function($) {
 						}
 					}
 					
-					// intersect default recipients with selected recipients						
-					$monitor_ids = array_intersect( $post_arr['prev_cc_user'], $monitor_ids );
+					if ( 'always' != $admin_notify ) {
+						// intersect default recipients with selected recipients						
+						$monitor_ids = array_intersect( $post_arr['prev_cc_user'], $monitor_ids );
+					}
 				} else
 					$monitor_ids = array();
 				
