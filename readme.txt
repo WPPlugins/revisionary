@@ -4,7 +4,7 @@ Donate link: http://agapetry.net/news/introducing-role-scoper/#role-scoper-downl
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 2.7
 Tested up to: 3.0.1
-Stable Tag: 1.0.9
+Stable Tag: 1.0.10
 
 Moderated editing of published content.  Following approval by an editor, the revision can be published immediately or scheduled.
 
@@ -51,6 +51,11 @@ Revisionary can be installed automatically via the Plugins tab in your blog admi
 
 
 == Changelog ==
+
+= 1.0.10 - 5 Nov 2010 =
+* BugFix : Fatal Error if theme displays post edit link on front end
+* Compat : Event Calendar Pro - revisions of sp_events were not included in Edit Posts listing due to postmeta clause applied by ECP
+
 
 = 1.0.9 - 2 Nov 2010 =
 * BugFix : Revision Edit link from Edit Posts/Pages listing led to uneditable revision display

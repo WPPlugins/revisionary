@@ -82,7 +82,7 @@ class Revisionary
 			}
 		}
 		
-		if ( in_array( 'edit_others_posts', $reqd_caps ) && ( 'page' == $object_type ) ) {
+		if ( is_admin() && in_array( 'edit_others_posts', $reqd_caps ) && ( 'page' == $object_type ) ) {
 			if ( ! $object_type )
 				$object_type = awp_post_type_from_uri();
 			

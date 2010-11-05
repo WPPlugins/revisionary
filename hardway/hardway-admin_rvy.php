@@ -69,34 +69,27 @@ class RevisionaryAdminHardway {
 			}
 			
 			// edit pages / posts listing items
-			elseif ( strpos($query, 'ELECT') ) {
-				if ( awp_ver('2.7-dev') ) {
-					// include pending/scheduled revs in All, Pending or Scheduled list
-					$status_clause = '';
-					if ( strpos($query, ".post_status = 'pending'") || empty($_GET['post_status']) || ( 'all' == $_GET['post_status'] ) )
-						$status_clause = "$wpdb->posts.post_status = 'pending'";
-					
-					if ( strpos($query, ".post_status = 'future'") || empty($_GET['post_status']) || ( 'all' == $_GET['post_status'] ) ) {
-						$or = ( $status_clause ) ? ' OR ' : '';
-						$status_clause .= $or . "$wpdb->posts.post_status = 'future'";
-					}
+			elseif ( strpos($query, 'ELECT') ) {				
+				// include pending/scheduled revs in All, Pending or Scheduled list
+				$status_clause = '';
+				if ( strpos($query, ".post_status = 'pending'") || empty($_GET['post_status']) || ( 'all' == $_GET['post_status'] ) )
+					$status_clause = "$wpdb->posts.post_status = 'pending'";
+				
+				if ( strpos($query, ".post_status = 'future'") || empty($_GET['post_status']) || ( 'all' == $_GET['post_status'] ) ) {
+					$or = ( $status_clause ) ? ' OR ' : '';
+					$status_clause .= $or . "$wpdb->posts.post_status = 'future'";
+				}
 
-					$query = str_replace("$wpdb->posts.post_type = 'page'", "( $wpdb->posts.post_type = 'page' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) AND ( $status_clause ) )", $query);
-					$query = str_replace("$wpdb->posts.post_type = 'post'", "( $wpdb->posts.post_type = 'post' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) AND ( $status_clause ) )", $query);
-					
-				} else {
-					// WP < 2.7 will not include pending/scheduled revisions in "All" list (todo: is the 2.6 query really different for this purpose?)
-					if ( strpos($query, ".post_status = 'pending'") && strpos($query, 'ELECT') ) {
-						$query = str_replace("$wpdb->posts.post_type = 'page' AND ($wpdb->posts.post_status = 'pending')", "$wpdb->posts.post_type = 'page' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) AND ( $wpdb->posts.post_status = 'pending' )", $query);
-						$query = str_replace("$wpdb->posts.post_type = 'post' AND ($wpdb->posts.post_status = 'pending')", "$wpdb->posts.post_type = 'post' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) AND ( $wpdb->posts.post_status = 'pending' )", $query);
-					}
-					
-					if ( strpos($query, ".post_status = 'future'") && strpos($query, 'ELECT') ) {
-						$query = str_replace("$wpdb->posts.post_type = 'page' AND ($wpdb->posts.post_status = 'future')", "$wpdb->posts.post_type = 'page' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) AND ($wpdb->posts.post_status = 'future')", $query);
-						$query = str_replace("$wpdb->posts.post_type = 'post' AND ($wpdb->posts.post_status = 'future')", "$wpdb->posts.post_type = 'post' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) AND ($wpdb->posts.post_status = 'future')", $query);
-					}
-				} // endif WP >= 2.7
+				$query = str_replace("$wpdb->posts.post_type = 'page'", "( $wpdb->posts.post_type = 'page' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) AND ( $status_clause ) )", $query);
+				$query = str_replace("$wpdb->posts.post_type = 'post'", "( $wpdb->posts.post_type = 'post' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) AND ( $status_clause ) )", $query);
 			} // endif SELECT query
+			
+			// work around Event Calendar Pro conflict
+			if ( strpos( $query, "eventStart.meta_value as EventStartDate" ) ) {
+				$query = str_replace( 
+				'( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" )', 
+				'( ( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" ) OR wp_posts.post_type = "revision" )', $query );
+			}
 			
 		} // endif query pertains in any way to pending status and/or revisions
 		
