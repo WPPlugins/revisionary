@@ -6,7 +6,9 @@
  * @copyright 	Copyright 2010
  * 
  */
+
 // menu icons by Jonas Rask: http://www.jonasraskdesign.com/
+
 if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
 	die();
 	
@@ -26,33 +28,15 @@ class RevisionaryAdmin
 		if ( ! defined('XMLRPC_REQUEST') && ! strpos($_SERVER['SCRIPT_NAME'], 'p-admin/async-upload.php' ) ) {
 			add_action('admin_menu', array(&$this,'build_menu'));
 			
-			if ( strpos($_SERVER['SCRIPT_NAME'], 'p-admin/plugins.php') ) {
-				if ( awp_ver( '2.8' ) )
-					add_filter( 'plugin_row_meta', array(&$this, 'flt_plugin_action_links'), 10, 2 );
-				else
-					add_filter( 'plugin_action_links', array(&$this, 'flt_plugin_action_links'), 10, 2 );
-			}
+			if ( strpos($_SERVER['SCRIPT_NAME'], 'p-admin/plugins.php') )
+				add_filter( 'plugin_row_meta', array(&$this, 'flt_plugin_action_links'), 10, 2 );
 		}
 		
 		add_action('admin_footer-edit.php', array(&$this, 'act_hide_quickedit_for_revisions') );
 		add_action('admin_footer-edit-pages.php', array(&$this, 'act_hide_quickedit_for_revisions') );
 		
+		add_action('admin_head', array(&$this, 'add_editor_ui') );
 		add_action('admin_head', array(&$this, 'act_hide_admin_divs') );
-		
-		
-		$script_name = $_SERVER['SCRIPT_NAME'];							// possible todo: separate file for term edit
-		$item_edit_scripts = apply_filters( 'item_edit_scripts_rvy', array('p-admin/post-new.php', 'p-admin/post.php', 'p-admin/page.php', 'p-admin/page-new.php', 'p-admin/categories.php') );
-		$item_edit_scripts []= 'p-admin/admin-ajax.php';
-
-		foreach( $item_edit_scripts as $edit_script ) {
-			if ( strpos( $script_name, $edit_script ) ) {
-				global $revisionary;
-				
-				require_once( 'filters-admin-ui-item_rvy.php' );
-				$revisionary->filters_admin_item_ui = new RevisionaryAdminFiltersItemUI();
-				break;
-			}
-		}
 		
 		if ( ! defined( 'SCOPER_VERSION' ) || defined( 'USE_RVY_RIGHTNOW' ) )
 			require_once( 'admin-dashboard_rvy.php' );	
@@ -114,6 +98,40 @@ class RevisionaryAdmin
 		
 		if ( strpos( $_SERVER['REQUEST_URI'], 'edit.php' ) || strpos( $_SERVER['REQUEST_URI'], 'edit-pages.php' ) )
 			add_filter( 'get_post_time', array(&$this, 'flt_get_post_time'), 10, 3 );
+
+		add_action( 'post_submitbox_start', array( &$this, 'pending_rev_checkbox' ) );
+	}
+
+	function add_editor_ui() {
+		if ( in_array( $GLOBALS['pagenow'], array( 'post.php', 'post-new.php' ) ) ) {
+			global $post;
+			if ( $post ) {
+				$status_obj = get_post_status_object( $post->post_status );
+
+				// only apply revisionary UI for currently published or scheduled posts
+				if ( $status_obj->public || $status_obj->private || ( 'future' == $post->post_status ) ) {
+					require_once( 'filters-admin-ui-item_rvy.php' );
+					$GLOBALS['revisionary']->filters_admin_item_ui = new RevisionaryAdminFiltersItemUI();
+				}
+			}
+		}	
+	}
+	
+	function pending_rev_checkbox() {
+		global $post;
+
+		$status_obj = get_post_status_object( $post->post_status );
+		
+		if ( ! $status_obj || ( ! $status_obj->public && ! $status_obj->private ) )
+			return;
+
+		if ( $type_obj = get_post_type_object( $post->post_type ) ) {
+			if ( ! agp_user_can( $type_obj->cap->edit_post, $post->ID, '', array( 'skip_revision_allowance' => true ) ) )
+				return;
+		}
+
+		$caption = __( 'save as pending revision', 'revisionary' );
+		echo "<div style='float:right; margin: 0.5em'><label for='rvy_save_as_pending_rev'><input type='checkbox' style='width: 1em; min-width: 1em; text-align: right;' name='rvy_save_as_pending_rev' value='1' id='rvy_save_as_pending_rev' />$caption</label></div>";
 	}
 	
 	function act_log_revision_save() {
@@ -130,8 +148,7 @@ class RevisionaryAdmin
 	// adds an Options link next to Deactivate, Edit in Plugins listing
 	function flt_plugin_action_links($links, $file) {
 		if ( $file == RVY_BASENAME ) {
-			if ( awp_ver('2.8') )
-				$links[] = "<a href='http://agapetry.net/forum/'>" . __awp('Support Forum') . "</a>";
+			$links[] = "<a href='http://agapetry.net/forum/'>" . __awp('Support Forum') . "</a>";
 			
 			$page = ( IS_MU_RVY ) ? 'rvy-site_options' : 'rvy-options';
 			$links[] = "<a href='admin.php?page=$page'>" . __awp('Options') . "</a>";
@@ -169,7 +186,7 @@ class RevisionaryAdmin
 			if ( ( empty( $_GET['action'] ) || in_array( $_GET['action'], array( 'view', 'edit' ) ) ) && ! empty( $_GET['revision'] ) ) {
 				if ( $revision =& get_post( $_GET['revision'] ) ) {
 					if ( ( 'revision' != $revision->post_type ) || $post =& get_post( $revision->post_parent ) ) {
-
+				
 						// determine if tinymce textarea should be editable for displayed revision
 						global $current_user;
 
@@ -178,9 +195,11 @@ class RevisionaryAdmin
 
 						elseif ( ( 'pending' == $revision->post_status ) && ( $revision->post_author == $current_user->ID ) )
 							$read_only = false;
-						else
-							$read_only = ! current_user_can( "edit_{$post->post_type}", $revision->post_parent );
-						
+						else {
+							if ( $type_obj = get_post_type_object( $post->post_type ) )
+								$read_only = ! current_user_can( $type_obj->cap->edit_post, $revision->post_parent );
+						}
+
 						$this->tinymce_readonly = $read_only;
 						
 						require_once( 'revision-ui_rvy.php' );
@@ -231,12 +250,13 @@ jQuery(document).ready( function($) {
 		// TODO: replace some of this JS with equivalent JQuery
 		if ( ! defined('SCOPER_VERSION') )
 			echo "\n" . "<script type='text/javascript' src='" . RVY_URLPATH . "/admin/revisionary.js'></script>";
-			
-		echo "\n" . "<script type='text/javascript' src='" . RVY_URLPATH . "/admin/revisionary-extra.js'></script>";
 	}
 	
 	function flt_contextual_help_list ($help, $screen) {
-		if ( in_array( $screen, array( 'edit', 'edit-pages', 'page', 'post', 'settings_page_rvy-revisions', 'settings_page_rvy-options' ) ) ) {
+		if ( is_object($screen) )
+			$screen = $screen->id;
+		
+		if ( in_array( $screen, array( 'edit', 'post', 'settings_page_rvy-revisions', 'settings_page_rvy-options' ) ) ) {
 			if ( ! isset($help[$screen]) )
 				$help[$screen] = '';
 
@@ -257,10 +277,13 @@ jQuery(document).ready( function($) {
 	
 		// For Revisions Manager access, satisfy WordPress' demand that all admin links be properly defined in menu
 		if ( false !== strpos( urldecode($_SERVER['REQUEST_URI']), 'admin.php?page=rvy-revisions' ) ) {
-			add_options_page( __('Revisions', 'revisionary'), __('Revisions', 'revisionary'), 'read', 'rvy-revisions');
+			//add_options_page( __('Revisions', 'revisionary'), __('Revisions', 'revisionary'), 'read', 'rvy-revisions');
+			//add_action( 'settings_page_rvy-revisions' , $func );
 			
-			$func = "include_once('$path' . '/admin/revisions.php');";
-			add_action( 'settings_page_rvy-revisions' , create_function( '', $func ) );
+			$func_content = "include_once('$path' . '/admin/revisions.php');";
+			$func = create_function( '', $func_content );
+			
+			add_submenu_page( 'none', __('Revisions', 'revisionary'), __('Revisions', 'revisionary'), 'read', 'rvy-revisions', $func );
 		}
 
 		if ( ! current_user_can( 'manage_options' ) )
@@ -275,13 +298,11 @@ jQuery(document).ready( function($) {
 			
 		// WP MU site options
 		if ( IS_MU_RVY ) {
-			$pfx = ( awp_ver('3.0-dev') ) ? 'ms' : 'wpmu';
-			
 			// RS Site Options
-			add_submenu_page("$pfx-admin.php", __('Revisionary Options', 'revisionary'), __('Revisionary Options', 'revisionary'), 'read', 'rvy-site_options');
+			add_submenu_page("ms-admin.php", __('Revisionary Options', 'revisionary'), __('Revisionary Options', 'revisionary'), 'read', 'rvy-site_options');
 			
 			$func = "include_once('$path' . '/admin/options.php');rvy_options( true );";
-			add_action("$pfx-admin_page_rvy-site_options", create_function( '', $func ) );	
+			add_action("ms-admin_page_rvy-site_options", create_function( '', $func ) );	
 
 			global $rvy_default_options, $rvy_options_sitewide;
 			
@@ -291,10 +312,10 @@ jQuery(document).ready( function($) {
 			
 			if ( count($rvy_options_sitewide) != count($rvy_default_options) ) {
 				// RS Default Options (for per-blog settings)
-				add_submenu_page("$pfx-admin.php", __('Revisionary Option Defaults', 'revisionary'), __('Revisionary Defaults', 'revisionary'), 'read', 'rvy-default_options');
+				add_submenu_page("ms-admin.php", __('Revisionary Option Defaults', 'revisionary'), __('Revisionary Defaults', 'revisionary'), 'read', 'rvy-default_options');
 				
 				$func = "include_once('$path' . '/admin/options.php');rvy_options( false, true );";
-				add_action("$pfx-admin_page_rvy-default_options", create_function( '', $func ) );	
+				add_action("ms-admin_page_rvy-default_options", create_function( '', $func ) );	
 			}
 		}
 		
@@ -310,8 +331,23 @@ jQuery(document).ready( function($) {
 	function act_hide_quickedit_for_revisions() {
 		global $rvy_any_listed_revisions;
 		
-		if ( $rvy_any_listed_revisions )
-			echo "<div id='rs_hide_quickedit_ids'>" . implode( ",", $rvy_any_listed_revisions ) . "</div>";
+		if ( empty( $rvy_any_listed_revisions ) )
+			return;
+
+		$post_type = awp_post_type_from_uri();
+		$type_obj = get_post_type_object($post_type);
+		$prefix = ( $type_obj->hierarchical ) ? 'page' : 'post';
+		?>
+		<script type="text/javascript">
+		/* <![CDATA[ */
+		jQuery(document).ready( function($) {
+		<?php foreach( $rvy_any_listed_revisions as $id ): ?>
+			$( '#<?php echo($prefix . '-' . $id);?> span.inline' ).hide();
+		<?php endforeach; ?>
+		});
+		/* ]]> */
+		</script>
+		<?php
 	}
 
 	
@@ -321,37 +357,46 @@ jQuery(document).ready( function($) {
 		// TODO: allow revisioning of slug, menu order, comment status, ping status ?
 		// TODO: leave Revisions metabox for links to user's own pending revisions
 		if ( rvy_get_option( 'pending_revisions' ) ) {
-			$object_type = ( strpos( $_SERVER['REQUEST_URI'], 'page' ) ) ? 'page' : 'post';
-						
+			global $post;
+			if ( ! empty($post->post_type) )
+				$object_type = $post->post_type;
+			else
+				$object_type = awp_post_type_from_uri();
+
 			//global $scoper;
 			//$object_id = $scoper->data_sources->detect( 'id', $context->source );
 			$object_id = rvy_detect_post_id();
-			
-			$can_edit = agp_user_can( "edit_{$object_type}", $object_id, '', array( 'skip_revision_allowance' => true ) );
 
-			if ( $object_id && ! $can_edit ) {
-				if ( 'page' == $object_type )
-					$unrevisable_css_ids = array( 'pageparentdiv', 'authordiv', 'pageauthordiv', 'postcustom', 'pagecustomdiv', 'pageslugdiv', 'commentstatusdiv', 'pagecommentstatusdiv', 'password-span', 'visibility', 'edit-slug-box' );
-			 	else
-					$unrevisable_css_ids = array( 'categorydiv', 'authordiv', 'postcustom', 'customdiv', 'slugdiv', 'commentstatusdiv', 'password-span', 'trackbacksdiv',  'tagsdiv-post_tag', 'visibility', 'edit-slug-box' );
+			if ( $object_id ) {
+				$type_obj = get_post_type_object( $object_type );
+
+				if ( $type_obj && ! agp_user_can( $type_obj->cap->edit_post, $object_id, '', array( 'skip_revision_allowance' => true ) ) ) { 
+					//if ( 'page' == $object_type )
+						$unrevisable_css_ids = array( 'pageparentdiv', 'pageauthordiv', 'pagecustomdiv', 'pageslugdiv', 'pagecommentstatusdiv' );
+				 	//else
+						$unrevisable_css_ids = array_merge( $unrevisable_css_ids, array( 'categorydiv', 'authordiv', 'postcustom', 'customdiv', 'slugdiv', 'commentstatusdiv', 'password-span', 'trackbacksdiv',  'tagsdiv-post_tag', 'visibility', 'edit-slug-box', 'postimagediv' ) );
+
+					foreach( get_taxonomies( array(), 'object' ) as $taxonomy => $tx_obj )
+						$unrevisable_css_ids []= ( $tx_obj->hierarchical ) ? "{$taxonomy}div" : "tagsdiv-$taxonomy";
+						
+					echo( "\n<style type='text/css'>\n<!--\n" );
+						
+					foreach ( $unrevisable_css_ids as $id ) {
+						// TODO: determine if id is a metabox or not
+						
+						// thanks to piemanek for tip on using remove_meta_box for any core admin div
+						remove_meta_box($id, $object_type, 'normal');
+						remove_meta_box($id, $object_type, 'advanced');
+						
+						// also hide via CSS in case the element is not a metabox
+						echo "#$id { display: none !important; }\n";  // this line adapted from Clutter Free plugin by Mark Jaquith
+					}
+						
+					echo "-->\n</style>\n";
 					
-				echo( "\n<style type='text/css'>\n<!--\n" );
-					
-				foreach ( $unrevisable_css_ids as $id ) {
-					// TODO: determine if id is a metabox or not
-					
-					// thanks to piemanek for tip on using remove_meta_box for any core admin div
-					remove_meta_box($id, $object_type, 'normal');
-					remove_meta_box($id, $object_type, 'advanced');
-					
-					// also hide via CSS in case the element is not a metabox
-					echo "#$id { display: none !important; }\n";  // this line adapted from Clutter Free plugin by Mark Jaquith
+					// display the current status, but hide edit link
+					echo "\n<style type='text/css'>\n<!--\n.edit-post-status { display: none !important; }\n-->\n</style>\n";  // this line adapted from Clutter Free plugin by Mark Jaquith
 				}
-					
-				echo "-->\n</style>\n";
-				
-				// display the current status, but hide edit link
-				echo "\n<style type='text/css'>\n<!--\n.edit-post-status { display: none !important; }\n-->\n</style>\n";  // this line adapted from Clutter Free plugin by Mark Jaquith
 			}
 		}	
 	}
@@ -463,6 +508,21 @@ jQuery(document).ready( function($) {
 	
 	
 	function flt_pendingrev_post_status($status) {
+		if ( empty( $_POST['post_ID'] ) )
+			return $status;
+
+		// Make sure the stored post is published / scheduled		
+		// With Events Manager plugin active, Role Scoper 1.3 to 1.3.12 caused this filter to fire prematurely as part of object_id detection, flagging for pending_rev needlessly on update of an unpublished post
+		if ( $stored_post = get_post( $_POST['post_ID'] ) )
+			$status_obj = get_post_status_object( $stored_post->post_status );
+
+		if ( empty($status_obj) || ( ! $status_obj->public && ! $status_obj->private && ( 'future' != $published_post->post_status ) ) )
+			return $status;
+		
+		if ( ! empty( $_POST['rvy_save_as_pending_rev'] ) && ! empty($_POST['post_ID']) ) {
+			$this->impose_pending_rev = $_POST['post_ID'];
+		}
+		
 		if ( is_content_administrator_rvy() )
 			return $status;
 		
@@ -472,10 +532,10 @@ jQuery(document).ready( function($) {
 		if ( isset($_POST['post_ID']) && isset($_POST['post_type']) ) {
 			$post_id = $_POST['post_ID'];
 
-			$can_edit = agp_user_can( "edit_{$_POST['post_type']}", $post_id, '', array( 'skip_revision_allowance' => true ) );
-			
-			if ( ! $can_edit )
-				$this->impose_pending_rev = $post_id;
+			if ( $type_obj = get_post_type_object( $_POST['post_type'] ) ) {
+				if ( ! agp_user_can( $type_obj->cap->edit_post, $post_id, '', array( 'skip_revision_allowance' => true ) ) )
+					$this->impose_pending_rev = $post_id;
+			}
 		}
 		
 		return $status;
@@ -524,19 +584,9 @@ jQuery(document).ready( function($) {
 				$future_date = ( ! empty($post_arr['post_date']) && ( strtotime($post_arr['post_date_gmt'] ) > agp_time_gmt() ) );
 				
 				$wpdb->query("UPDATE $wpdb->posts SET post_status = 'pending', post_parent = '$this->impose_pending_rev' $date_clause WHERE ID = '$revision_id'");
-	
-				if ( 'page' == $object_type ) {
-					if ( awp_ver( '3.0-dev' ) )
-						$manage_uri = 'edit.php?post_type=page';
-					else
-						$manage_uri = 'edit-pages.php';
-						
-					$manage_caption = __( 'Return to Edit Pages', 'revisionary' );
-				} else {
-					$manage_uri = 'edit.php';
-					$manage_caption = __( 'Return to Edit Posts', 'revisionary' );
-				}
-				
+
+				$manage_link = $this->get_manage_link( $object_type );
+								
 				if ( $future_date )
 					$msg = __('Your modification has been saved for editorial review.  If approved, it will be published on the date you specified.', 'revisionary') . ' ';
 				else
@@ -550,7 +600,7 @@ jQuery(document).ready( function($) {
 					$msg .= sprintf( '<a href="%s">' . __('Go back to Submit Another revision (possibly for a different publish date).', 'revisionary') . '</a>', "javascript:back();" );
 					$msg .= '<br /><br /></li><li>';
 				}
-				$msg .= sprintf( '<a href="%s">' . $manage_caption . '</a>', admin_url($manage_uri) );
+				$msg .= sprintf( '<a href="%s">' . $manage_link->caption . '</a>', admin_url($manage_link->uri) );
 				$msg .= '</li></ul>';
 
 			} else {
@@ -561,8 +611,9 @@ jQuery(document).ready( function($) {
 			$admin_notify = rvy_get_option( 'pending_rev_notify_admin' );
 			$author_notify = rvy_get_option( 'pending_rev_notify_author' );
 			if ( $admin_notify || $author_notify ) {
-				$type_caption = ( 'page' == $object_type ) ? __('page') : __('post');
-				
+				$type_obj = get_post_type_object( $object_type );
+				$type_caption = $type_obj->labels->singular_name;
+
 				$blogname = wp_specialchars_decode( get_option('blogname'), ENT_QUOTES );
 				$title = sprintf( __('[%s] Pending Revision Notification', 'revisionary'), $blogname );
 				
@@ -585,8 +636,10 @@ jQuery(document).ready( function($) {
 						if ( $group = ScoperAdminLib::get_group_by_name( '[Pending Revision Monitors]' ) ) {
 							$monitor_ids = ScoperAdminLib::get_group_members( $group->ID, COL_ID_RS, true );
 							
-							$post_publisher_ids = $scoper->users_who_can( "edit_{$object_type}", COL_ID_RVY, 'post', $this->impose_pending_rev );
-							$monitor_ids = array_intersect( $monitor_ids, $post_publisher_ids );
+							if ( $type_obj = get_post_type_object( $object_type ) ) {
+								$post_publisher_ids = $scoper->users_who_can( $type_obj->cap->edit_post, COL_ID_RVY, 'post', $this->impose_pending_rev );
+								$monitor_ids = array_intersect( $monitor_ids, $post_publisher_ids );
+							}
 						} else
 							$monitor_ids = array();
 					} else {
@@ -622,7 +675,7 @@ jQuery(document).ready( function($) {
 				
 				if ( $monitor_ids ) {
 					global $wpdb;
-					$to_addresses = $wpdb->get_col( "SELECT user_email FROM $wpdb->users WHERE ID IN ('" . implode( "','", $monitor_ids ) . "')" );
+					$to_addresses = array_unique( $wpdb->get_col( "SELECT user_email FROM $wpdb->users WHERE ID IN ('" . implode( "','", $monitor_ids ) . "')" ) );
 				} else
 					$to_addresses = array();
 
@@ -636,7 +689,7 @@ jQuery(document).ready( function($) {
 						// asynchronous secondary site call to avoid delays
 						rvy_log_async_request('process_mail');
 						$url = site_url( 'index.php?action=process_mail' );
-						wp_remote_post( $url, array('timeout' => 0.1, 'blocking' => false, 'sslverify' => apply_filters('https_local_ssl_verify', true)) );
+						wp_remote_post( $url, array('timeout' => 5, 'blocking' => false, 'sslverify' => apply_filters('https_local_ssl_verify', true)) );
 					} else {
 						foreach ( $to_addresses as $address )
 							rvy_mail($address, $title, $message);
@@ -657,9 +710,12 @@ jQuery(document).ready( function($) {
 		
 		if ( isset($_POST['action']) && ( 'autosave' == $_POST['action'] ) )
 			return;
-		
+
+		$original_post_status = ( isset( $_POST['original_post_status'] ) ) ? $_POST['original_post_status'] : '';
+		$hidden_post_status = ( isset( $_POST['hidden_post_status'] ) ) ? $_POST['hidden_post_status'] : '';
+			
 		// don't interfere with scheduling of unpublished drafts
-		if ( ! in_array( $_POST['original_post_status'], array( 'publish', 'private' ) )  && ! in_array( $_POST['hidden_post_status'], array( 'publish', 'private' ) ) )
+		if ( ! in_array( $original_post_status, array( 'publish', 'private' ) )  && ! in_array( $hidden_post_status, array( 'publish', 'private' ) ) )
 			return;	
 
 		$post_arr = $_POST;
@@ -700,18 +756,7 @@ jQuery(document).ready( function($) {
 			require_once('revision-action_rvy.php');
 			rvy_update_next_publish_date();
 
-			if ( 'page' == $object_type ) {
-				
-				if ( awp_ver( '3.0-dev' ) )
-					$manage_uri = 'edit.php?post_type=page';
-				else
-					$manage_uri = 'edit-pages.php';
-				
-				$manage_caption = __( 'Return to Edit Pages', 'revisionary' );
-			} else {
-				$manage_uri = 'edit.php';
-				$manage_caption = __( 'Return to Edit Posts', 'revisionary' );
-			}
+			$manage_link = $this->get_manage_link( $object_type );
 			
 			$msg = __('Your modification was saved as a Scheduled Revision.', 'revisionary') . ' ';
 			
@@ -720,13 +765,30 @@ jQuery(document).ready( function($) {
 			$msg .= '<br /><br /></li><li>';
 			$msg .= sprintf( '<a href="%s">' . __('Go back to Schedule Another revision.', 'revisionary') . '</a>', "javascript:back();" );
 			$msg .= '<br /><br /></li><li>';
-			$msg .= sprintf( '<a href="%s">' . $manage_caption . '</a>', admin_url($manage_uri) );
+			$msg .= sprintf( '<a href="%s">' . $manage_link->caption . '</a>', admin_url($manage_link->uri) );
 			$msg .= '</li></ul>';
 			
 			wp_die( $msg, __('Scheduled Revision Created', 'revisionary'), array( 'response' => 0 ) );
 		}
 	}
 	
-	
+	function get_manage_link( $post_type ) {
+		$arr = (object) array();
+		
+		// maintaining these for back compat with existing translations
+		if ( 'post' == $post_type ) {
+			$arr->uri = 'edit.php';
+			$arr->caption = __( 'Return to Edit Posts', 'revisionary' );
+		} elseif ( 'page' == $post_type ) {
+			$arr->uri = "edit.php?post_type=$post_type";
+			$arr->caption = __( 'Return to Edit Pages', 'revisionary' );
+		} else {
+			$wp_post_type = get_post_type_object( $post_type );
+			$arr->uri = "edit.php?post_type=$post_type";
+			$arr->caption = sprintf( __( 'Return to Edit %s', 'revisionary' ), $wp_post_type->labels->name );
+		}
+		
+		return $arr;
+	}
 } // end class RevisionaryAdmin
 ?>

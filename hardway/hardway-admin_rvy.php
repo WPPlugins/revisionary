@@ -17,7 +17,7 @@ if ( ! is_content_administrator_rvy() ) {
 	
 	foreach($nomess_uris as $needle) {
 		$pos = strpos($haystack, $needle);
-		if ( is_numeric($pos) && ( $any_substr_pos || ( $pos == ( $haystack_length - strlen($needle) ) ) ) ) {
+		if ( is_numeric($pos) && ( $pos == ( $haystack_length - strlen($needle) ) ) ) {
 			$matched = true;
 			break;
 		}
@@ -47,29 +47,24 @@ class RevisionaryAdminHardway {
 		
 		// Require current user to be a blog-wide editor due to complexity of applying scoped roles to revisions
 		if ( strpos($query, "FROM $wpdb->posts") && ( strpos($query, ".post_status = 'pending'") || strpos($query, ".post_status = 'future'") || strpos($query, 'GROUP BY post_status') || strpos($query, "GROUP BY $wpdb->posts.post_status") || ( empty($_GET['post_status']) || ( 'all' == $_GET['post_status'] ) ) ) ) {
+
+			$post_types = array_diff( get_post_types(), array( 'revision', 'attachment', 'nav_menu_item' ) );
 			
 			// counts for edit posts / pages
 			if ( strpos($query, "GROUP BY post_status") ) {
-				//$query = str_replace("SELECT post_status, COUNT( * ) AS num_posts FROM $wpdb->posts WHERE post_type = 'page'", "SELECT post_status, COUNT( * ) AS num_posts FROM $wpdb->posts WHERE ( post_type = 'page' OR ( post_type = 'revision' AND ( post_status = 'pending' OR post_status = 'future' ) AND post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) )", $query);
-				//$query = str_replace("SELECT post_status, COUNT( * ) AS num_posts FROM $wpdb->posts WHERE post_type = 'post'", "SELECT post_status, COUNT( * ) AS num_posts FROM $wpdb->posts WHERE ( post_type = 'post' OR ( post_type = 'revision' AND ( post_status = 'pending' OR post_status = 'future' ) AND post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) )", $query);
-			
 				$p = ( strpos( $query, 'p.post_type' ) ) ? 'p.' : '';
 	
-				$query = str_replace("{$p}post_type = 'page'", "( {$p}post_type = 'page' OR ( {$p}post_type = 'revision' AND ( {$p}post_status = 'pending' OR {$p}post_status = 'future' ) AND {$p}post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) )", $query);
-				$query = str_replace("{$p}post_type = 'post'", "( {$p}post_type = 'post' OR ( {$p}post_type = 'revision' AND ( {$p}post_status = 'pending' OR {$p}post_status = 'future' ) AND {$p}post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) )", $query);
-				
-				//$query = str_replace("post_type = 'page'", "( post_type = 'page' OR ( post_type = 'revision' AND ( post_status = 'pending' OR post_status = 'future' ) AND post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) )", $query);
-				//$query = str_replace("post_type = 'post'", "( post_type = 'post' OR ( post_type = 'revision' AND ( post_status = 'pending' OR post_status = 'future' ) AND post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) )", $query);
-					
+				foreach ( $post_types as $post_type )
+					$query = str_replace("{$p}post_type = '$post_type'", "( {$p}post_type = '$post_type' OR ( {$p}post_type = 'revision' AND ( {$p}post_status = 'pending' OR {$p}post_status = 'future' ) AND {$p}post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = '$post_type' ) ) )", $query);
+	
 			} elseif ( strpos($query, "GROUP BY $wpdb->posts.post_status") && strpos($query, "ELECT $wpdb->posts.post_status," ) ) {
 				
 				// also post-process the scoped equivalent 
-				$query = str_replace(" post_type = 'page'", "( $wpdb->posts.post_type = 'page' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_status IN ('pending', 'future') AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) )", $query);
-				$query = str_replace(" post_type = 'post'", "( $wpdb->posts.post_type = 'post' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_status IN ('pending', 'future') AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) )", $query);
-			}
-			
+				foreach ( $post_types as $post_type )
+					$query = str_replace(" post_type = '$post_type'", "( $wpdb->posts.post_type = '$post_type' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_status IN ('pending', 'future') AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = '$post_type' ) ) )", $query);
+
 			// edit pages / posts listing items
-			elseif ( strpos($query, 'ELECT') ) {				
+			} elseif ( strpos($query, 'ELECT') ) {	
 				// include pending/scheduled revs in All, Pending or Scheduled list
 				$status_clause = '';
 				if ( strpos($query, ".post_status = 'pending'") || empty($_GET['post_status']) || ( 'all' == $_GET['post_status'] ) )
@@ -79,17 +74,17 @@ class RevisionaryAdminHardway {
 					$or = ( $status_clause ) ? ' OR ' : '';
 					$status_clause .= $or . "$wpdb->posts.post_status = 'future'";
 				}
+				
+				foreach ( $post_types as $post_type )
+					$query = str_replace("$wpdb->posts.post_type = '$post_type'", "( $wpdb->posts.post_type = '$post_type' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = '$post_type' ) ) AND ( $status_clause ) )", $query);
 
-				$query = str_replace("$wpdb->posts.post_type = 'page'", "( $wpdb->posts.post_type = 'page' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'page' ) ) AND ( $status_clause ) )", $query);
-				$query = str_replace("$wpdb->posts.post_type = 'post'", "( $wpdb->posts.post_type = 'post' OR ( $wpdb->posts.post_type = 'revision' AND $wpdb->posts.post_parent IN ( SELECT ID from $wpdb->posts WHERE post_type = 'post' ) ) AND ( $status_clause ) )", $query);
+               	// work around Event Calendar Pro conflict
+				if ( strpos( $query, "eventStart.meta_value as EventStartDate" ) ) {
+					$query = str_replace( 
+					'( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" )', 
+					'( ( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" ) OR wp_posts.post_type = "revision" )', $query );
+				}
 			} // endif SELECT query
-			
-			// work around Event Calendar Pro conflict
-			if ( strpos( $query, "eventStart.meta_value as EventStartDate" ) ) {
-				$query = str_replace( 
-				'( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" )', 
-				'( ( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" ) OR wp_posts.post_type = "revision" )', $query );
-			}
 			
 		} // endif query pertains in any way to pending status and/or revisions
 		

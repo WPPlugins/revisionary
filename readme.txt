@@ -2,9 +2,9 @@
 Contributors: kevinB
 Donate link: http://agapetry.net/news/introducing-role-scoper/#role-scoper-download
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
-Requires at least: 2.7
+Requires at least: 3.0
 Tested up to: 3.0.1
-Stable Tag: 1.0.10
+Stable Tag: 1.1.3
 
 Moderated editing of published content.  Following approval by an editor, the revision can be published immediately or scheduled.
 
@@ -15,6 +15,8 @@ Have you ever wanted to allow certain users to submit changes to published conte
 Doesn't it seem like setting a published post/page to a future date should schedule your changes to be published on that date, instead of unpublishing it until that date?
 
 Revisionary enables qualified users to submit changes to currently published posts or pages.  Contributors also gain the ability to submit revisions to their own published content.  These changes, if approved by an Editor, can be published immediately or scheduled for future publication.
+
+For WP 2.7 to 2.9, use <a href="http://agapetry.net/downloads/revisionary_legacy">Revisionary 1.0.x</a>
 
 = Partial Feature List =
 * Pending Revisions allow designated users to suggest changes to a currently published post/page
@@ -52,19 +54,45 @@ Revisionary can be installed automatically via the Plugins tab in your blog admi
 
 == Changelog ==
 
-= 1.0.10 - 5 Nov 2010 =
+= 1.1.3 - 3 Dec 2010 =
+* BugFix : Autosave error message displayed while a revisor edits a published post prior to submitting a pending revision
+* BugFix : Email notifications failed on some servers if Asynchronous option enabled
+* Compat : Role Scoper - With RS 1.3 to 1.3.12, if another plugin (Events Manager) triggers a secondary edit_posts cap check when a Revisor attempts to edit another user's unpublished post, a pending revision is generated instead of just updating the unpublished post
+
+
+= 1.1.2 - 29 Nov 2010 =
+* Compat : Role Scoper - Post-assigned Revisor role was not honored to update another users' revision with RS 1.3+
+* BugFix : While in Revisions Manager, invalid "Revisions" submenu link was displayed in Settings menu
+
+
+= 1.1.1 - 5 Nov 2010 =
 * BugFix : Fatal Error if theme displays post edit link on front end
+* BugFix : Did not observe capability definitions for custom post types (assumed capability_type = post_type)
 * Compat : Event Calendar Pro - revisions of sp_events were not included in Edit Posts listing due to postmeta clause applied by ECP
 
 
-= 1.0.9 - 2 Nov 2010 =
-* BugFix : Revision Edit link from Edit Posts/Pages listing led to uneditable revision display
+= 1.1 - 2 Nov 2010 =
 * BugFix : Revision Approval notices were not sent if "always send" option enabled
+* Feature : "save as pending revision" option when logged user has full editing capabilities in Edit Post/Page form
 
 
-= 1.0.8 - 29 Oct 2010 =
+= 1.1.RC3 - 29 Oct 2010 =
+* BugFix : Revision preview link returned 404 (since 1.1.RC)
 * BugFix : Revision Approval emails were not sent reliably with "Asynchronous Email" option enabled (since 1.0)
+* BugFix : Custom taxonomy selection UI was not hidden when submitting a revision
+* BugFix : In Quick Edit form, Published option sometimes displayed inappropriately
+
+
+= 1.1.RC.2 - 11 Oct 2010 =
+* BugFix : Listed revisions in Revision Editor were not linked for viewing / editing (since 1.1.RC)
+
+
+= 1.1.RC - 8 Oct 2010 =
+* Feature : Support Custom Post Types
+* Change : Better internal support for custom statuses
 * BugFix : On Options page, links to "Pending Revision Monitors" and "Scheduled Revision Monitors" were reversed
+* BugFix : Revision Edit link from Edit Posts/Pages listing led to uneditable revision display
+* Change : Raise minimum WP version to 3.0
 
 
 = 1.0.7 - 21 June 2010 =
