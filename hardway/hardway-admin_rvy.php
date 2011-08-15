@@ -24,7 +24,7 @@ if ( ! is_content_administrator_rvy() ) {
 	}
 	
 	if ( ! $matched ) {
-		require_once( 'hardway-admin_non-administrator_rvy.php' );
+		require_once( dirname(__FILE__).'/hardway-admin_non-administrator_rvy.php' );
 		add_filter('query', array('RevisionaryAdminHardway_Ltd', 'flt_last_resort_query'), 12 );
 	}
 } 	
@@ -82,7 +82,11 @@ class RevisionaryAdminHardway {
 				if ( strpos( $query, "eventStart.meta_value as EventStartDate" ) ) {
 					$query = str_replace( 
 					'( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" )', 
-					'( ( eventStart.meta_key = "_EventStartDate" AND eventEnd.meta_key = "_EventEndDate" ) OR wp_posts.post_type = "revision" )', $query );
+					"( ( eventStart.meta_key = '_EventStartDate' AND eventEnd.meta_key = '_EventEndDate' ) OR $wpdb->posts.post_type = 'revision' )", $query );
+				
+					$query = str_replace( 
+					"( eventStart.meta_key = '_EventStartDate' AND eventEnd.meta_key = '_EventEndDate' )", 
+					"( ( eventStart.meta_key = '_EventStartDate' AND eventEnd.meta_key = '_EventEndDate' ) OR $wpdb->posts.post_type = 'revision' )", $query );
 				}
 			} // endif SELECT query
 			

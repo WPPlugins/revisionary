@@ -38,6 +38,8 @@ function rvy_detect_post_id() {
 		$post_id = $_POST['post_ID'];
 	elseif ( ! empty( $_GET['post_id'] ) )
 		$post_id = $_GET['post_id'];
+	elseif ( ! empty( $_GET['p'] ) )
+		$post_id = $_GET['p'];
 	elseif ( ! empty( $_GET['id'] ) )
 		$post_id = $_GET['id'];
 	else
@@ -98,7 +100,7 @@ function rvy_init() {
 		return;
 
 	if ( is_admin() ) {
-		require_once( 'admin/admin-init_rvy.php' );
+		require_once( dirname(__FILE__).'/admin/admin-init_rvy.php' );
 		rvy_load_textdomain();
 		rvy_admin_init();
 
@@ -122,14 +124,9 @@ function rvy_init() {
 		} elseif( strpos( urldecode($_SERVER['REQUEST_URI']), 'index.php') ) {
 				
 			if ( ! empty($_GET['action']) && ('publish_scheduled' == $_GET['action']) ) {
-				require_once('admin/revision-action_rvy.php');
+				require_once( dirname(__FILE__).'/admin/revision-action_rvy.php');
 				add_action( 'rvy_init', 'rvy_publish_scheduled_revisions' );
 			
-			} elseif ( ! empty($_GET['action']) && ('process_mail' == $_GET['action']) ) {
-				define( 'DOING_CRON', true );
-				require_once('admin/revision-action_rvy.php');
-				rvy_process_mail();
-				exit( 0 ); // this was called as a secondary remote call asynchronously, with the sole purpose of sending e-mail
 			}
 		}	
 	}
@@ -138,17 +135,11 @@ function rvy_init() {
 		if ( ! strpos( $_SERVER['REQUEST_URI'], 'login.php' ) ) {
 		
 			// If a previously requested asynchronous request was ineffective, perform the actions now
-			// (this is not executed if the current URI has action=process_mail or action=publish_scheduled)
+			// (this is not executed if the current URI has action=publish_scheduled)
 			$requested_actions = get_option( 'requested_remote_actions_rvy' );
 			if ( is_array( $requested_actions) && ! empty($requested_actions) ) {
-				if ( ! empty($requested_actions['process_mail']) ) {
-					require_once('admin/revision-action_rvy.php');
-					rvy_process_mail();
-					unset( $requested_actions['process_mail'] );
-				}
-
 				if ( ! empty($requested_actions['publish_scheduled']) ) {
-					require_once('admin/revision-action_rvy.php');
+					require_once( dirname(__FILE__).'/admin/revision-action_rvy.php');
 					rvy_publish_scheduled_revisions();
 					unset( $requested_actions['publish_scheduled'] );
 				}
@@ -168,7 +159,7 @@ function rvy_init() {
 						wp_remote_post( $url, array('timeout' => 5, 'blocking' => false, 'sslverify' => apply_filters('https_local_ssl_verify', true)) );
 					} else {
 						define( 'DOING_CRON', true );
-						require_once('admin/revision-action_rvy.php');
+						require_once( dirname(__FILE__).'/admin/revision-action_rvy.php');
 						rvy_publish_scheduled_revisions();
 					}
 				}	
@@ -176,7 +167,7 @@ function rvy_init() {
 		}
 	}
 
-	require_once('revisionary_main.php');
+	require_once( dirname(__FILE__).'/revisionary_main.php');
 
 	global $revisionary;
 	$revisionary = new Revisionary();

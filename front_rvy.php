@@ -9,6 +9,42 @@ class RevisionaryFront {
 			add_filter( 'posts_request', array( &$this, 'flt_view_revision' ) );
 			add_action( 'template_redirect', array( &$this, 'act_template_redirect' ) );
 		}
+
+		add_action( 'template_redirect', array(&$this, 'builder_revision_workaround'), -20 );
+		
+		if ( ! empty($_REQUEST['preview']) )
+			add_filter( 'get_post_metadata', array(&$this, 'return_parent_metadata'), 10, 4 );
+	}
+	
+	function return_parent_metadata( $val, $object_id, $meta_key, $single ) {
+		if ( $_post = get_post( $object_id ) ) {
+			if ( 'revision' == $_post->post_type ) {
+				if ( $_post->post_parent ) {
+					return get_post_meta( $_post->post_parent, $meta_key, $single );
+				}
+			}
+		}
+		
+		return $val;
+	}
+	
+	// fixes Builder theme conflict with Revisionary (previews of pending revisions to pages could not be displayed)
+	function builder_revision_workaround() {
+		if ( ! empty($_REQUEST['preview']) && ! empty($_REQUEST['post_type']) && ( 'revision' == $_REQUEST['post_type'] ) ) {
+			global $wp_query;
+			if ( ! empty( $wp_query->query_vars['p'] ) ) {
+				if ( $_post = get_post( $wp_query->query_vars['p'] ) ) {
+					if ( $type = get_post_field( 'post_type', $_post->post_parent ) ) {
+						if ( $type_obj = get_post_type_object( $type ) ) {
+							if ( $type_obj->hierarchical ) {
+								$wp_query->is_page = true;
+								$wp_query->is_single = false;
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	function act_template_redirect() {
