@@ -1,10 +1,10 @@
 === Plugin Name ===
 Contributors: kevinB
-Donate link: http://agapetry.net/news/introducing-role-scoper/#role-scoper-download
+Donate Link: https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=JWZVFUDLLYQBA
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 3.0
-Tested up to: 3.6
-Stable Tag: 1.1.11
+Tested up to: 3.8
+Stable Tag: 1.1.12
 
 Moderated editing of published content.  Following approval by an editor, the revision can be published immediately or scheduled.
 
@@ -52,24 +52,43 @@ Revisionary can be installed automatically via the Plugins tab in your blog admi
 
 == Changelog ==
 
+= 1.1.12 - 23 Dec 2013 =
+* WP 3.8 - Fixed Revisionary > Settings styling
+* Fixed : Email notifications were not sent on Pending Revision submission under some configurations
+* Fixed : Email notifications were not sent upon Scheduled Revision publishing unless Press Permit / Role Scoper active and Scheduled Revision Monitors group populated
+* Change : On network installations, email notifications to administrators will include super admins if constant RVY_NOTIFY_SUPER_ADMIN is defined
+* Fixed : Network-wide Revisionary Options could not be modified
+* Fixed : Revisions on Edit Posts screen were displayed with stored post title, ignoring modifications by previous filters (such as translations)
+* Fixed : Administrator did not have "save as pending revision" option when post is currently scheduled for publishing
+* Fixed : Revision Diff formatting (column alignment)
+* Fixed : Revision preview from Revisions Manager screen not displayed correctly under some configurations
+* Change : Revisions Manager screen marks a revision as "Current" only if it is published
+* Change : Better consistency with standard Revisions Manager behavior: post-assigned Revisor role is sufficient to edit others' revisions, but post-assigned Contributor role is not
+* Change : Better consistency with standard Revisions Manager behavior: prevent diff display of unreadable revisions
+* Change : When comparing revisions, if only one of the revisions is past, force it to left
+* Change : On Revisions Manager screen, add margins to Update Revision button
+* Fixed : PHP Notices for non-static function calls
+* Compat : Role Scoper - when Pending Revision Monitors group is used and notification is "by default", recipient checkboxes missing on Edit Post form and TinyMCE broken
+* Compat : Duplicate Right Now links on dashboard if Role Scoper or Press Permit active
+
 **1.1.11 - 18 Aug 2013**
 
 = WP 3.6 Compatibility =
 * WP 3.6 - Revisors could not submit revisions
 * WP 3.6 - Don't modify native WP revision links
-* WP 3.6 - In Publish metabox, re-caption Revisions as "Publication History" to distinguish from Pending Revisions
+* WP 3.6 - In Publish metabox, re-caption Revisions as "Publication History" to distinguish from Pending Revisions (prevent this by defining constant RVY_PREVENT_PUBHIST_CAPTION)
 * WP 3.6 - Post Title metabox was unformatted on Revisions Manager screen
 
 = Email Notification =
-* Fixed : Revisors could not select desired publish date on Edit Post screen, even if Scheduled Revisions enabled
 * Fixed : Publishers to Notify metabox was displayed even if no selections available (when notification for both Publishers and Author is set to Always or Never)
-* Change : If Press Permit or Role Scoper are active but Monitors group does not contain any users who can publish the post, notifications go to all WP Administrators and Editors who have sufficient site-wide capabilities
+* Fixed : PHP warning in Publishers to Notify metabox when a user has a very long name
+* Change : If Press Permit or Role Scoper are active but Monitors group does not contain any users who can publish the post, notifications go to all WP Administrators and Editors who have sufficient site-wide capabilities (prevent this by defining constant RVY_FORCE_MONITOR_GROUPS)
+* Change : On Revisionary Settings screen, expand caption to clarify email notification behavior
 
 = General =
+* Fixed : Revisors could not select desired publish date on Edit Post screen, even if Scheduled Revisions enabled
 * Fixed : "save as pending" checkbox caused poor layout of adjacent UI in Publish metabox
-* Fixed : PHP warning in Publishers to Notify metabox when a user has a very long name 
 * Perf : Eliminate some redundant queries on back-end for non-Administrators (especially with Press Permit or Role Scoper active)
-* Change : On Revisionary Settings screen, expand caption to clarify email notification behavior
 * Compat : Edit Flow - don't offer to revise EF Metadata
 
 = 1.1.10 - 29 May 2013 =
