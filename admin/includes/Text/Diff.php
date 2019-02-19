@@ -307,8 +307,8 @@ class Text_MappedDiff extends Text_Diff {
     function __construct($from_lines, $to_lines,
                              $mapped_from_lines, $mapped_to_lines)
     {
-        assert(count($from_lines) == count($mapped_from_lines));
-        assert(count($to_lines) == count($mapped_to_lines));
+        //assert(count($from_lines) == count($mapped_from_lines));
+        //assert(count($to_lines) == count($mapped_to_lines));
 
         parent::Text_Diff($mapped_from_lines, $mapped_to_lines);
 

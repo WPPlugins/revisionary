@@ -72,7 +72,7 @@ function rvy_admin_init() {
 								$_GET['post'] = array_diff( $_GET['post'], $remove_ids );
 						}
 						
-					} elseif ( $post =& get_post( $_GET['post'] ) ) {
+					} elseif ( $post = get_post( $_GET['post'] ) ) {
 						if ( 'revision' == $post->post_type ) {
 							$link = "admin.php?page=rvy-revisions&action=view&revision={$_GET['post']}&delete_request={$_GET['post']}";
 							wp_redirect( $link );
@@ -83,6 +83,16 @@ function rvy_admin_init() {
 			} // endif URL args action=delete and post=nonzero
 		} // endif URL is edit.php or edit-pages.php
 		
+
+		// disable Gutenberg
+		//global $current_user;
+		$post_types = get_post_types( array( 'public' => true ), 'object' );
+		foreach( $post_types as $post_type => $type_obj ) {
+			//if ( ! defined( 'RVY_FORCE_BLOCKEDIT_' . strtoupper($post_type) ) && ( empty( $current_user->allcaps[$type_obj->cap->edit_published_posts] ) || empty( $current_user->allcaps[$type_obj->cap->edit_others_posts] ) ) ) {
+			if ( ! defined( 'RVY_FORCE_BLOCKEDIT_' . strtoupper($post_type) ) ) {
+				add_filter( "use_block_editor_for_{$post_type}", '__return_false', 10 );
+			}
+		}
 	} // endif action arg passed
 }
 	

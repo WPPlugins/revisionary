@@ -1,12 +1,10 @@
 <?php
 /**
- * revision-ui_rvy.php
- * 
- * UI library for Revisions Manager, heavily expanded from WP 2.8.4 core
- *
- * @author 		Kevin Behrens
- * @copyright 	Copyright 2009-2013
- * 
+ * @package     Revisionary\RevisionManagerUI
+ * @author      PublishPress <help@publishpress.com>
+ * @copyright   Copyright (c) 2019 PublishPress. All rights reserved.
+ * @license     GPLv2 or later
+ * @since       1.0.0
  */
 
  // clear TinyMCE plugin conflicts (this is only applied for the Revision Manager url)
@@ -23,7 +21,7 @@ if( false !== strpos( urldecode($_SERVER['REQUEST_URI']), 'admin.php?page=rvy-re
 	add_filter( 'mce_external_plugins', 'rvy_clear_mce_plugins', 99 );
 }
  
-function rvy_metabox_notification_list( $topic ) {
+function rvy_metabox_notification_list( $topic = 'pending_revision' ) {
 	if ( 'pending_revision' == $topic ) {	
 		global $revisionary;
 		
@@ -168,6 +166,13 @@ function rvy_metabox_revisions( $status ) {
 	}
 }
 
+function rvy_metabox_revisions_pending() {
+	rvy_metabox_revisions( 'pending' );
+}
+
+function rvy_metabox_revisions_future() {
+	rvy_metabox_revisions( 'future' );
+}
 
 // Work around conflict with WP Super Edit and any other plugins which wipe out default TinyMCE parameters
 function rvy_log_tiny_mce_params( $initArray ) {
@@ -304,7 +309,7 @@ function rvy_post_revision_title( $revision, $link = true, $date_field = 'post_d
 
 
 /**
- * Display list of a post's revisions (modified by Kevin Behrens to include view links).
+ * Display list of a post's revisions (modified by PublishPress to include view links).
  *
  * Can output either a UL with edit links or a TABLE with diff interface, and
  * restore action links.
@@ -334,7 +339,13 @@ function rvy_list_post_revisions( $post_id = 0, $status = '', $args = null ) {
 		return;
 	
 	$defaults = array( 'parent' => false, 'right' => false, 'left' => false, 'format' => 'list', 'type' => 'all', 'echo' => true, 'date_field' => '', 'current_id' => 0 );
-	extract( wp_parse_args( $args, $defaults ), EXTR_SKIP );
+	$args = wp_parse_args( $args, $defaults );
+
+	foreach( array_keys( $defaults ) as $var ) {
+		if ( ! isset( $$var ) ) {
+			$$var = ( isset( $args[$var] ) ) ? $args[$var] : $defaults[$var];
+		}
+	}
 
 	// link to publish date in Edit Form metaboxes, but modification date in Revisions Manager table
 	if ( ! $date_field  ) {
