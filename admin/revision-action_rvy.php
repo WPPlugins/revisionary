@@ -578,6 +578,10 @@ function rvy_publish_scheduled_revisions() {
 				$revised_uris []= get_permalink( $row->ID );
 
 				// prep the revision to look like a normal one so WP doesn't reject it
+				if ( ! $wpdb->query( "UPDATE $wpdb->posts SET post_status = 'inherit', post_date = '$row->post_modified', post_date_gmt = '$row->post_modified' WHERE post_type = 'revision' AND post_status = 'future' AND ID = '$row->ID'" ) ) {
+					continue;
+				}
+
 				new RvyScheduledQuery( $row, 'restore' );
 
 				if ( ! empty( $_GET['rs_debug'] ) )
@@ -590,7 +594,7 @@ function rvy_publish_scheduled_revisions() {
 				$type_obj = get_post_type_object( $post->post_type );
 				$type_caption = $type_obj->labels->singular_name;
 				
-				if ( defined( 'RVY_ALL_NOTIFICATIONS' ) && rvy_get_option( 'publish_scheduled_notify_revisor' ) ) {
+				if ( rvy_get_option( 'publish_scheduled_notify_revisor' ) ) {
 					$title = sprintf( __('[%s] Scheduled Revision Publication Notice', 'revisionary' ), $blogname );
 					$message = sprintf( __('The scheduled revision you submitted for the %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $row->post_title ) . "\r\n\r\n";
 
@@ -601,7 +605,7 @@ function rvy_publish_scheduled_revisions() {
 						rvy_mail( $author->user_email, $title, $message );
 				}
 
-				if ( defined( 'RVY_ALL_NOTIFICATIONS' ) && ( $post->post_author != $revision->post_author ) && rvy_get_option( 'publish_scheduled_notify_author' ) ) {
+				if ( ( $post->post_author != $revision->post_author ) && rvy_get_option( 'publish_scheduled_notify_author' ) ) {
 					$title = sprintf( __('[%s] Scheduled Revision Publication Notice', 'revisionary' ), $blogname );
 					$message = sprintf( __('A scheduled revision to your %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $post->post_title ) . "\r\n\r\n";
 
@@ -616,7 +620,7 @@ function rvy_publish_scheduled_revisions() {
 				}
 				
 
-				if ( defined( 'RVY_ALL_NOTIFICATIONS' ) && rvy_get_option( 'publish_scheduled_notify_admin' ) ) {
+				if ( rvy_get_option( 'publish_scheduled_notify_admin' ) ) {
 					$title = sprintf(__('[%s] Scheduled Revision Publication'), $blogname );
 					
 					$message = sprintf( __('A scheduled revision to the %1$s "%2$s" has been published.'), $type_caption, $row->post_title ) . "\r\n\r\n";
@@ -786,20 +790,15 @@ function rvy_format_content( $content, $content_filtered, $post_id, $args = arra
 
 class RvyScheduledQuery {
 	var $revision_id;
-	var $query;
 
 	function __construct( $row, $query_type = 'restore' ) {
-		global $wpdb;
-
 		$this->revision_id = $row->ID;
-		$this->query = "UPDATE $wpdb->posts SET post_status = 'inherit', post_date = '$row->post_modified', post_date_gmt = '$row->post_modified' WHERE post_type = 'revision' AND post_status = 'future' AND ID = '$row->ID'";
-		
+
 		add_action( 'shutdown', array( &$this, 'do_restore' ) );
 	}
 
 	// prep the revision to look like a normal one so WP doesn't reject it
 	function do_restore() {
-		$wpdb->query( $this->query );
 		rvy_do_revision_restore( $this->revision_id );
 	}
 }

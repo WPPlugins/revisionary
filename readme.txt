@@ -3,7 +3,7 @@ Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 3.0
 Tested up to: 5.0.3
-Stable Tag: 1.2.2
+Stable Tag: 1.2.3
 
 Moderated editing of published content.  Following approval by an editor, the revision can be published immediately or scheduled.
 
@@ -40,6 +40,9 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 
 == Changelog ==
+
+= 1.2.3 - 19 Feb 2019 =
+* Fixed : Scheduled revision publication, notification
 
 = 1.2.2 - 19 Feb 2019 =
 * Fixed : Temporarily disable scheduled revision publication emails, due to recently reported issue
