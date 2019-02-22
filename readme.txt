@@ -2,8 +2,10 @@
 Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 3.0
-Tested up to: 5.0.3
-Stable Tag: 1.2.3
+Tested up to: 5.1
+Stable Tag: 1.2.4
+License: GPLv3
+License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
 Moderated editing of published content.  Following approval by an editor, the revision can be published immediately or scheduled.
 
@@ -41,12 +43,17 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 == Changelog ==
 
+= 1.2.4 - 20 Feb 2019 =
+* Compat : PublishPress - publish button was hidden
+* Change : Capitalize "Save as Pending Revision" checkbox caption
+* Lang : Update .po file
+
 = 1.2.3 - 19 Feb 2019 =
-* Fixed : Scheduled revision publication, notification
+* FIXED : Scheduled revision publication failure, massive redundant email notifications (since 1.2)
 
 = 1.2.2 - 19 Feb 2019 =
 * Fixed : Temporarily disable scheduled revision publication emails, due to recently reported issue
-* Compat : Some minor code cleanup for PHP 7.x compat, toward resolving scheduled revision publication failure
+* Compat : PHP / coding standards - removed needless byref variable assignments
 * Fixed : PHP notices when viewing revision differences
 
 = 1.2.1 - 14 Feb 2019 =
@@ -286,6 +293,9 @@ Initial release.  Feature Changes and Bug Fixes are vs. Pending Revisions functi
 * Feature : If Role Scoper is active, Editors notification group can be customized via User Group
 
 == Upgrade Notice ==
+
+= 1.2.3 =
+Important Fix: Scheduled Revision publication failure with runaway email notifications (since 1.2)
 
 = 1.1.10 =
 <strong>SECURITY FIX:</strong> Revisions could be viewed by any registered user
