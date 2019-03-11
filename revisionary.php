@@ -5,11 +5,11 @@
  * Description: Enables qualified users to submit changes to currently published posts or pages.  These changes, if approved by an Editor, can be published immediately or scheduled for future publication.
  * Author: PublishPress
  * Author URI: https://publishpress.com
- * Version: 1.2.4
+ * Version: 1.2.5
  * 
  * Copyright (c) 2019 PublishPress
  *
- * GNU General Public License, Free Software Foundation <http://creativecommons.org/licenses/GPL/2.0/>
+ * GNU General Public License, Free Software Foundation <https://www.gnu.org/licenses/gpl-3.0.html>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -50,7 +50,7 @@ if ( defined( 'RVY_VERSION' ) ) {
 	return;
 }
 
-define ('RVY_VERSION', '1.2.4');
+define ('RVY_VERSION', '1.2.5');
 
 define ('COLS_ALL_RVY', 0);
 define ('COL_ID_RVY', 1);
@@ -97,28 +97,11 @@ if ( ! defined('WP_CONTENT_DIR') )
 
 define ('RVY_ABSPATH', WP_CONTENT_DIR . '/plugins/' . RVY_FOLDER);
 
-$bail = 0;
+require_once( dirname(__FILE__).'/defaults_rvy.php');
 
-if ( ! awp_ver('3.0') ) {
-	rvy_notice('Sorry, Revisionary requires WordPress 3.0 or higher.  Please upgrade Wordpress or use Revisionary 1.0.x');
-	$bail = 1;
-} else {	
-	global $wpdb;
+rvy_refresh_options_sitewide();
 
-	if ( ! $wpdb->has_cap( 'subqueries' ) ) {
-		rvy_notice('Sorry, Revisionary requires a database server that supports subqueries (such as MySQL 4.1+).  Please upgrade your server or deactivate Revisionary.');
-		$bail = 1;
-	}
-}
-
-if ( ! $bail ) {
-	require_once( dirname(__FILE__).'/defaults_rvy.php');
-
-	rvy_refresh_options_sitewide();
-	
-	// since sequence of set_current_user and init actions seems unreliable, make sure our current_user is loaded first
-	add_action('init', 'rvy_init', 1);
-	add_action('init', 'rvy_add_revisor_custom_caps', 99);
-}
-
+// since sequence of set_current_user and init actions seems unreliable, make sure our current_user is loaded first
+add_action('init', 'rvy_init', 1);
+add_action('init', 'rvy_add_revisor_custom_caps', 99);
 ?>

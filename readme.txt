@@ -1,9 +1,9 @@
 === Plugin Name ===
 Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
-Requires at least: 3.0
+Requires at least: 4.1
 Tested up to: 5.1
-Stable Tag: 1.2.4
+Stable Tag: 1.2.5
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -18,12 +18,12 @@ Doesn't it seem like setting a published post/page to a future date should sched
 Revisionary enables qualified users to submit changes to currently published posts or pages.  Contributors also gain the ability to submit revisions to their own published content.  These changes, if approved by an Editor, can be published immediately or scheduled for future publication.
 
 = Partial Feature List =
-* Pending Revisions allow designated users to suggest changes to a currently published post/page
-* Scheduled Revisions allow you to specify future changes to published content (either via Pending Revision approval or directly by fully qualified author/editor)
-* Enhanced Revision Management Form
-* Front-end preview display of Pending / Scheduled Revisions with "Publish Now" link
-* New WordPress role, "Revisor" is a moderated Editor
-* Works with blog-wide WordPress Roles, or in conjunction with <a href="https://presspermit.com">Press Permit</a>.
+* Pending Revisions allow designated users to suggest changes to a currently published post/page.
+* Scheduled Revisions allow you to specify future changes to published content (either via Pending Revision approval or directly by fully qualified author/editor).
+* Front-end preview display of Pending / Scheduled Revisions with "Publish Now" link.
+* New WordPress role, "Revisor" is a moderated Editor.
+* Works with site-wide WordPress Roles, or in conjunction with <a href="https://presspermit.com">Press Permit</a> for page-specific or category-specific permissions.
+* Gutenberg compatibility is under active development, coming soon.
 
 = Support =
 * Revisionary is professionally supported by both the original author (Kevin Behrens) and the experienced <a href="https://publishpress.com">PublishPress</a> team.
@@ -42,6 +42,10 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 
 == Changelog ==
+
+= 1.2.5 - 25 Feb 2019 =
+* Compat : TinyMCE Advanced - Failed to display editor on revision management screen
+* Compat : Multisite - Incorrect site switching, prevents Yoast SEO from saving post meta 
 
 = 1.2.4 - 20 Feb 2019 =
 * Compat : PublishPress - publish button was hidden

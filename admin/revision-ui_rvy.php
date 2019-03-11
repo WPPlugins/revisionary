@@ -175,7 +175,7 @@ function rvy_metabox_revisions_future() {
 }
 
 // Work around conflict with WP Super Edit and any other plugins which wipe out default TinyMCE parameters
-function rvy_log_tiny_mce_params( $initArray ) {
+function rvy_log_tiny_mce_params( $initArray, $editor_id = '' ) {
 	global $rvy_tiny_mce_params;
 	$rvy_tiny_mce_params = $initArray;
 	return $initArray;
@@ -183,23 +183,25 @@ function rvy_log_tiny_mce_params( $initArray ) {
 
 
 // adjust TinyMCE parameters for Revision viewing / edit
-function rvy_tiny_mce_params( $initArray ) {
+function rvy_tiny_mce_params( $initArray, $editor_id = '' ) {
 	global $rvy_tiny_mce_params;
 	if ( ! empty($rvy_tiny_mce_params) && is_array($initArray) )	// Restore default TinyMCE parameters in case another plugin wiped them.  This is only done for the Revision Management form.
 		$initArray = array_merge($rvy_tiny_mce_params, $initArray);
 	else
 		$initArray = $rvy_tiny_mce_params;
-		
-	$mce_buttons_1 = apply_filters('mce_buttons', array('bold', 'italic', 'strikethrough', '|', 'bullist', 'numlist', 'blockquote', '|', 'justifyleft', 'justifycenter', 'justifyright', '|', 'link', 'unlink', 'wp_more', '|', 'spellchecker', 'fullscreen', 'wp_adv' ));
+	
+	// $editor_id: 'content' or 'classic-block'
+	
+	$mce_buttons_1 = apply_filters('mce_buttons', array('bold', 'italic', 'strikethrough', '|', 'bullist', 'numlist', 'blockquote', '|', 'justifyleft', 'justifycenter', 'justifyright', '|', 'link', 'unlink', 'wp_more', '|', 'spellchecker', 'fullscreen', 'wp_adv' ), $editor_id );
 	$mce_buttons_1 = implode($mce_buttons_1, ',');
 
-	$mce_buttons_2 = apply_filters('mce_buttons_2', array('formatselect', 'underline', 'justifyfull', 'forecolor', '|', 'pastetext', 'pasteword', 'removeformat', '|', 'media', 'charmap', '|', 'outdent', 'indent', '|', 'undo', 'redo', 'wp_help' ));
+	$mce_buttons_2 = apply_filters('mce_buttons_2', array('formatselect', 'underline', 'justifyfull', 'forecolor', '|', 'pastetext', 'pasteword', 'removeformat', '|', 'media', 'charmap', '|', 'outdent', 'indent', '|', 'undo', 'redo', 'wp_help' ), $editor_id );
 	$mce_buttons_2 = implode($mce_buttons_2, ',');
 
-	$mce_buttons_3 = apply_filters('mce_buttons_3', array());
+	$mce_buttons_3 = apply_filters('mce_buttons_3', array(), $editor_id );
 	$mce_buttons_3 = implode($mce_buttons_3, ',');
 
-	$mce_buttons_4 = apply_filters('mce_buttons_4', array());
+	$mce_buttons_4 = apply_filters('mce_buttons_4', array(), $editor_id );
 	$mce_buttons_4 = implode($mce_buttons_4, ',');
 	
 	$mce_locale = ( '' == get_locale() ) ? 'en' : strtolower( substr(get_locale(), 0, 2) ); // only ISO 639-1
@@ -248,7 +250,7 @@ function rvy_tiny_mce_params( $initArray ) {
 }
 
 
-function rvy_tiny_mce_readonly( $initArray ) {
+function rvy_tiny_mce_readonly( $initArray, $editor_id = '' ) {
 	$initArray[ 'readonly'] = 'readonly';
 	
 	return $initArray;

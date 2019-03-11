@@ -283,7 +283,7 @@ class RevisionaryAdmin
 						
 						require_once( dirname(__FILE__).'/revision-ui_rvy.php' );
 						
-						add_filter( 'tiny_mce_before_init', 'rvy_log_tiny_mce_params', 1 );
+						add_filter( 'tiny_mce_before_init', 'rvy_log_tiny_mce_params', 1, 2 );
 						add_filter( 'tiny_mce_before_init', 'rvy_tiny_mce_params', 998 );	// this is only applied to revisionary admin URLs, so not shy about dropping the millennial hammer
 
 						if ( $read_only )

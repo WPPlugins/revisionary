@@ -23,10 +23,7 @@ function rvy_add_revisor_custom_caps() {
 	}
 }
 
-
 function rvy_activate() {
-	rvy_add_revisor_role();
-	
 	// force this timestamp to be regenerated, in case something went wrong before
 	delete_option( 'rvy_next_rev_publish_gmt' );
 }
@@ -51,51 +48,32 @@ function rvy_detect_post_id() {
 function rvy_add_revisor_role( $requested_blog_id = '' ) {
 	global $wp_roles;
 	
-	$wp_role_name = 'revisor';
-	$display_name = __( 'Revisor', 'revisionary' );
-	
 	$wp_role_caps = array(
-			'read' => true,
-			'read_private_posts' => true,
-			'read_private_pages' => true,
-			'edit_posts' => true,
-			'delete_posts' => true,
-			'edit_others_posts' => true,
-			'edit_pages' => true,
-			'delete_pages' => true,
-			'edit_others_pages' => true,
-			'level_3' => true,
-			'level_2' => true,
-			'level_1' => true,
-			'level_0' => true
-		);
-	
-	// add the role for all blogs if RS role def is sitewide
-	if ( IS_MU_RVY ) {
-		global $wpdb, $blog_id;
+		'read' => true,
+		'read_private_posts' => true,
+		'read_private_pages' => true,
+		'edit_posts' => true,
+		'delete_posts' => true,
+		'edit_others_posts' => true,
+		'edit_pages' => true,
+		'delete_pages' => true,
+		'edit_others_pages' => true,
+		'level_3' => true,
+		'level_2' => true,
+		'level_1' => true,
+		'level_0' => true
+	);
 
-		if ( $requested_blog_id )
-			$blog_ids = (array) $requested_blog_id;
-		else
-			$blog_ids = $wpdb->get_col( "SELECT blog_id FROM $wpdb->blogs" );
-		
-		$orig_blog_id = $blog_id;	
-	} else
-		$blog_ids = array( '' );
-
-	foreach ( $blog_ids as $id ) {
-		if ( $id )
-			switch_to_blog( $id );
-	
-		if ( ! isset( $wp_roles->role_objects['revisor'] ) )
-			$wp_roles->add_role( $wp_role_name, $display_name, $wp_role_caps );
-	}
-	
-	if ( count($blog_ids) > 1 )
-		switch_to_blog( $orig_blog_id );	
+	$wp_roles->add_role( 'revisor', __( 'Revisor', 'revisionary' ), $wp_role_caps );
 }
 
 function rvy_init() {
+	global $wp_roles;
+
+	if ( ! isset( $wp_roles->roles['revisor'] ) ) {
+		rvy_add_revisor_role();
+	}
+	
 	if ( is_admin() ) {
 		require_once( dirname(__FILE__).'/admin/admin-init_rvy.php' );
 		rvy_load_textdomain();
