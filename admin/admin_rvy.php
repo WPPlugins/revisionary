@@ -125,12 +125,12 @@ class RevisionaryAdmin
 		if ( in_array( $GLOBALS['pagenow'], array( 'post.php', 'post-new.php' ) ) ) {
 			global $post;
 			if ( $post ) {
-				$status_obj = get_post_status_object( $post->post_status );
-
-				// only apply revisionary UI for currently published or scheduled posts
-				if ( $status_obj->public || $status_obj->private || ( 'future' == $post->post_status ) ) {
-					require_once( dirname(__FILE__).'/filters-admin-ui-item_rvy.php' );
-					$GLOBALS['revisionary']->filters_admin_item_ui = new RevisionaryAdminFiltersItemUI();
+				if ( $status_obj = get_post_status_object( $post->post_status ) ) {
+					// only apply revisionary UI for currently published or scheduled posts
+					if ( $status_obj->public || $status_obj->private || ( 'future' == $post->post_status ) ) {
+						require_once( dirname(__FILE__).'/filters-admin-ui-item_rvy.php' );
+						$GLOBALS['revisionary']->filters_admin_item_ui = new RevisionaryAdminFiltersItemUI();
+					}
 				}
 			}
 		}	

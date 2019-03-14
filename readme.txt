@@ -3,7 +3,7 @@ Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 4.1
 Tested up to: 5.1
-Stable Tag: 1.2.5
+Stable Tag: 1.2.6
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -42,6 +42,10 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 
 == Changelog ==
+
+= 1.2.6 - 13 Mar 2019 =
+* Fixed : "Publishers to Notify" checkboxes were not displayed, and Pending Revision notifications not sent, if Email setting is "By default"
+* Fixed : Revision previews - PHP Warning and failure to output "Publish Now" header
 
 = 1.2.5 - 25 Feb 2019 =
 * Compat : TinyMCE Advanced - Failed to display editor on revision management screen
