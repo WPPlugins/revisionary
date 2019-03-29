@@ -16,8 +16,6 @@ class RevisionaryAdminFiltersItemUI {
 	}
 	
 	function add_js() {
-		$src_name = 'post';
-		
 		global $post;
 		if ( ! empty($post->post_type) )
 			$object_type = $post->post_type;
@@ -53,7 +51,7 @@ jQuery(document).ready( function($) {
 	$('#publish').val("<?php _e('Submit Revision', 'revisionary' )?>");
 	postL10n.update = "<?php _e('Submit Revision', 'revisionary' )?>";
 	postL10n.schedule = "<?php _e('Submit Scheduled Revision', 'revisionary' )?>";
-	
+	var rvyNowCaption = "<?php _e( 'Current Time', 'revisionary' );?>";
 	$('#publishing-action #publish').show();
 });
 /* ]]> */
@@ -65,7 +63,7 @@ div.num-revisions, #post-preview{ display:none; }
 	}
 	
 	function add_meta_boxes() {
-		$object_type = awp_post_type_from_uri();
+		$object_type = rvy_detect_post_type();
 		
 		if ( rvy_get_option( 'pending_revisions' ) ) {
 			require_once( dirname(__FILE__).'/revision-ui_rvy.php' );
@@ -136,5 +134,3 @@ div.num-revisions, #post-preview{ display:none; }
 	}
 
 } // end class
-
-?>

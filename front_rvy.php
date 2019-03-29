@@ -155,7 +155,7 @@ class RevisionaryFront {
 			$revision_id = $_GET['p'];
 			if ( $revision = get_post( $revision_id ) ) {
 				
-				$datef = __awp( 'M j, Y @ G:i' );
+				$datef = __awp( 'M j, Y @ g:i a' );
 				$date = agp_date_i18n( $datef, strtotime( $revision->post_date ) );
 
 				$color = '#ccc';
@@ -197,7 +197,7 @@ class RevisionaryFront {
 					case 'future' :
 						$class = 'future';
 						$date_msg = sprintf( __('(already scheduled for publication on %s)', 'revisionary'), $date );
-						$link_caption = sprintf( __( 'Publish now.', 'revisionary' ), $date );
+						$link_caption = sprintf( __( 'Publish now', 'revisionary' ), $date );
 						break;
 	
 					case 'inherit' :
@@ -298,5 +298,3 @@ function rvy_front_css() {
 	
 	echo '<link rel="stylesheet" href="' . $path . '/revisionary-front.css" type="text/css" />'."\n";
 }
-
-?>

@@ -79,5 +79,3 @@ if (! function_exists("htmlspecialchars_decode")) {
         return strtr($string,$translation);
     }
 }
-
-?>

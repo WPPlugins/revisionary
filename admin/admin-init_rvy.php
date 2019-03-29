@@ -1,4 +1,18 @@
 <?php
+global $pagenow, $revisionary;
+
+add_action( 'init', '_rvy_post_edit_ui' );
+
+function _rvy_post_edit_ui() {
+	global $pagenow, $revisionary;
+
+	if ( in_array( $pagenow, array( 'post.php', 'post-new.php' ) ) ) {
+		if ( $revisionary->isBlockEditorActive() ) {
+			require_once( dirname(__FILE__).'/post-edit-block-ui_rvy.php' );
+		}
+	}
+}
+
 function rvy_load_textdomain() {
 	if ( defined('RVY_TEXTDOMAIN_LOADED') )
 		return;
@@ -85,5 +99,3 @@ function rvy_admin_init() {
 		
 	} // endif action arg passed
 }
-	
-?>
