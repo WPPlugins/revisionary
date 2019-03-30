@@ -40,7 +40,10 @@ class Rvy_Revision_Workflow_UI {
                 }
 
                 if ( $revision_id ) {
-                    $message .= __( 'Review it here: ', 'revisionary' ) . admin_url("admin.php?page=rvy-revisions&action=view&revision={$revision_id}") . "\r\n";
+                    $preview_link = add_query_arg( array( 'preview' => '1', 'post_type' => 'revision' ), get_post_permalink( $revision_id ) );
+                    $message .= __( 'Preview and Approval: ', 'revisionary' ) . $preview_link . "\r\n\r\n";
+
+                    $message .= __( 'Management Screen: ', 'revisionary' ) . admin_url("admin.php?page=rvy-revisions&action=view&revision={$revision_id}") . "\r\n";
                 }
 
                 // establish the publisher recipients
@@ -164,10 +167,14 @@ class Rvy_Revision_Workflow_UI {
 
                 $msg = __('Your modification was saved as a Scheduled Revision.', 'revisionary') . ' ';
             
+                $preview_link = add_query_arg( array( 'preview' => '1', 'post_type' => 'revision' ), get_post_permalink( $revision->ID ) );
+			   
                 $msg .= '<ul><li>';
-                $msg .= sprintf( '<a href="%s">' . __('View it in Revisions Manager', 'revisionary') . '</a>', "admin.php?page=rvy-revisions&amp;revision={$revision->ID}&amp;action=view" );
+                $msg .= sprintf( '<a href="%s">' . __( 'Preview it', 'revisionary' ) . '</a>', $preview_link );
                 $msg .= '<br /><br /></li><li>';
-                $msg .= sprintf( '<a href="%s">' . __('Go back to Schedule Another revision.', 'revisionary') . '</a>', "javascript:history.back(1);" );
+                $msg .= sprintf( '<a href="%s">' . __('Go to Revisions Manager', 'revisionary') . '</a>', "admin.php?page=rvy-revisions&amp;revision={$revision->ID}&amp;action=view" );
+                $msg .= '<br /><br /></li><li>';
+                $msg .= sprintf( '<a href="%s">' . __('Go back to schedule another revision', 'revisionary') . '</a>', "javascript:history.back(1);" );
                 $msg .= '<br /><br /></li><li>';
                 $msg .= sprintf( '<a href="%s">' . $manage_link->caption . '</a>', admin_url($manage_link->uri) );
                 $msg .= '</li></ul>';
@@ -184,8 +191,12 @@ class Rvy_Revision_Workflow_UI {
                     $msg .= __('It will be published when an editor approves it.', 'revisionary') . ' ';
                 }
 
+                $preview_link = add_query_arg( array( 'preview' => '1', 'post_type' => 'revision' ), get_post_permalink( $revision->ID ) );
+
                 $msg .= '<ul><li>';
-                $msg .= sprintf( '<a href="%s">' . __('View it in Revisions Manager', 'revisionary') . '</a>', "admin.php?page=rvy-revisions&amp;revision={$revision->ID}&amp;action=view" );
+                $msg .= sprintf( '<a href="%s">' . __( 'Preview it', 'revisionary' ) . '</a>', $preview_link );
+                $msg .= '<br /><br /></li><li>';
+                $msg .= sprintf( '<a href="%s">' . __('Go to Revisions Manager', 'revisionary') . '</a>', "admin.php?page=rvy-revisions&amp;revision={$revision->ID}&amp;action=view" );
                 $msg .= '<br /><br /></li><li>';
                         
                 if ( $future_date ) {

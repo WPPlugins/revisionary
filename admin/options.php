@@ -245,6 +245,9 @@ if ( rvy_get_option('display_hints', $sitewide, $customize_defaults) ) {
 	<span class="publishpress-thanks"> <?php printf( __( 'Thanks for using the %1$sPublishPress%2$s family of professional publishing tools.', 'capsman-enhanced'), '<a href="https://publishpress.com/" target="_blank">', '</a>' );?></span>
 	</div>
 	<?php
+
+	$message = __( '<strong>Getting Started:</strong> To allow a user to submit Revisions to your published posts, set their role to "Revisor"', 'revisionary' );
+	rvy_dismissable_notice( 'intro_revisor_role_settings', $message );
 }
 
 $table_class = 'form-table rs-form-table';
@@ -261,7 +264,7 @@ $table_class = 'form-table rs-form-table';
 		<tr valign="top"><th scope="row">
 		<?php echo $ui->section_captions[$tab][$section]; ?>
 		</th><td>
-
+		
 		<?php 
 		$ui->option_checkbox( 'revisor_role_add_custom_rolecaps', $tab, $section, '', '' );
 		?>

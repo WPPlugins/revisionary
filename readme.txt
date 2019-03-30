@@ -3,7 +3,7 @@ Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 4.1
 Tested up to: 5.1
-Stable Tag: 1.3.0
+Stable Tag: 1.3.1
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -44,6 +44,15 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 
 == Changelog ==
+
+= 1.3.1 - 29 Mar 2019 =
+* Fixed : Scheduled Revision publication stripped out categories and tags, if "Update Publish Date" setting enabled
+* Fixed : Publish button was not recaptioned to Submit Revision under some conditions
+* Change : With Gutenberg active, revision approval defaults to front end preview
+* Feature : Better redirect logic following revision approval, scheduling or restoration (returns to screen that preview was linked from)
+* Feature : Preview link in Notification Emails
+* Feature : Previews of Scheduled Revisions and Pending Revisions with a future publish date include link to Revisions Manager to edit date
+* Change : Dismissable welcome message: To allow a user to submit Revisions to your published posts, set their role to "Revisor" 
 
 = 1.3.0 - 28 Mar 2019 =
 * Feature : Gutenberg editor compatibility for Pending Revision, Scheduled Revision creation

@@ -371,8 +371,6 @@ class Revisionary
 
 		$published_post = get_post( $post_arr['ID'] );
 
-		$object_type = isset($post_arr['post_type']) ? $post_arr['post_type'] : '';
-	
 		$post_arr['post_type'] = 'revision';
 		$post_arr['post_status'] = 'pending';
 		$post_arr['post_parent'] = $post_arr['ID'];  // side effect: don't need to filter page parent selection because parent is set to published revision
@@ -403,30 +401,11 @@ class Revisionary
 			$post_arr['post_date'] = date( 'Y-m-d H:i:00', strtotime( $post_arr['post_date'] ) );
 		}
 		
-		// back up meta fields for restoration at revision approval
-		$postmeta = $wpdb->get_results( "SELECT meta_key, meta_value FROM $wpdb->postmeta WHERE post_id = '{$published_post->ID}'", ARRAY_A );
-		
 		if ( $revision_id = wp_insert_post($post_arr) ) {
 			$wpdb->query("UPDATE $wpdb->posts SET post_status = 'pending', post_parent = '$published_post->ID' $date_clause WHERE ID = '$revision_id'");
 			
 			$post_id = $published_post->ID;						  // passing args ensures back compat by using variables directly rather than retrieving revision, post data
 			$msg = $this->get_revision_msg( $revision_id, compact( 'post_arr', 'post_id', 'object_type', 'future_date' ) );
-
-			$skip_meta_keys = apply_filters( 'rvy_ignore_meta_keys', array( '_edit_last', '_edit_lock' ) );
-			foreach( $postmeta as $row ) {
-				if ( in_array( $row['meta_key'], $skip_meta_keys ) ) continue;
-								
-				$row['post_id'] = $revision_id;					
-				
-				if ( is_array($row['meta_value']) && ( count($row['meta_value'] <= 1 ) ) )
-					$row['meta_value'] = maybe_unserialize($row['meta_value']);	
-				
-				if ( $meta_id = $wpdb->get_var( $wpdb->prepare( "SELECT meta_id FROM $wpdb->postmeta WHERE meta_key = %s AND post_id = %d", $row['meta_key'], $revision_id ) ) ) {						
-					$wpdb->update( $wpdb->postmeta, $row, array( 'meta_id' => $meta_id ) );					
-				} else {					
-					$wpdb->insert( $wpdb->postmeta, $row );					
-				}
-			}
 		} else {
 			$msg = __('Sorry, an error occurred while attempting to save your modification for editorial review!', 'revisionary') . ' ';
 		}
@@ -507,45 +486,42 @@ class Revisionary
 		}
 		
 		if ( ! empty($post_arr['post_date_gmt']) && ( strtotime($post_arr['post_date_gmt'] ) > agp_time_gmt() ) ) {
-			// round down to zero seconds
-			//$post_arr['post_date_gmt'] = date( 'Y-m-d H:i:00', strtotime( $post_arr['post_date_gmt'] ) );
-			$post_arr['post_date'] = date( 'Y-m-d H:i:00', strtotime( $post_arr['post_date'] ) );
-			
-			$parent_id = $published_post->ID;
-			
 			if ( $type_obj = get_post_type_object( $published_post->post_type ) ) {
 				global $current_user;
 				if ( ! agp_user_can( $type_obj->cap->edit_post, $published_post->ID, $current_user->ID, array( 'skip_revision_allowance' => true ) ) )
 					return $data;
 			}
 			
-			// a future publish date was selected
-			$date_clause = ", post_modified = '" . current_time( 'mysql' ) . "', post_modified_gmt = '" . current_time( 'mysql', 1 ) . "'";  // If WP forces modified time up to post time, force it back
-
-			$post_arr['post_modified'] = current_time( 'mysql' );
-			//$post_arr['post_modified_gmt'] = current_time( 'mysql', 1 );
-
-			$object_type = isset($post_arr['post_type']) ? $post_arr['post_type'] : '';
-		
 			$post_arr['post_type'] = 'revision';
 			$post_arr['post_status'] = 'future';
-			$post_arr['post_parent'] = $post_arr['ID'];
+			$post_arr['post_parent'] = $post_arr['ID'];  // side effect: don't need to filter page parent selection because parent is set to published revision
+			$post_arr['parent_id'] = $post_arr['ID'];
 			$post_arr['post_ID'] = 0;
 			$post_arr['ID'] = 0;
 			$post_arr['guid'] = '';
-	
+
 			if ( defined('RVY_CONTENT_ROLES') ) {
 				if ( isset($post_arr['post_category']) ) {	// todo: also filter other post taxonomies
 					$post_arr['post_category'] = $this->content_roles->filter_object_terms( $post_arr['post_category'], 'category' );
 				}
 			}
 
-			global $current_user;
+			global $current_user, $wpdb;
 			$post_arr['post_author'] = $current_user->ID;		// store current user as revision author (but will retain current post_author on restoration)
+				
+			// round down to zero seconds
+			$post_arr['post_date_gmt'] = date( 'Y-m-d H:i:00', strtotime( $post_arr['post_date_gmt'] ) );
+			$post_arr['post_date'] = date( 'Y-m-d H:i:00', strtotime( $post_arr['post_date'] ) );
+
+			$post_arr['post_modified'] = current_time( 'mysql' );
+			$post_arr['post_modified_gmt'] = current_time( 'mysql', 1 );
+
+			$date_clause = ", post_date = '{$post_arr['post_date']}', post_date_gmt = '{$post_arr['post_date_gmt']}', post_modified = '" . current_time( 'mysql' ) . "', post_modified_gmt = '" . current_time( 'mysql', 1 ) . "'";  // make sure actual modification time is stored to revision
 
 			if ( $revision_id = wp_insert_post($post_arr) ) {
-				global $wpdb;
-				$wpdb->query("UPDATE $wpdb->posts SET post_status = 'future', post_parent = '$parent_id' WHERE ID = '$revision_id'");
+				$wpdb->query("UPDATE $wpdb->posts SET post_status = 'future', post_parent = '$published_post->ID' $date_clause WHERE ID = '$revision_id'");
+			} else {
+				$msg = __('Sorry, an error occurred while attempting to save your modification for editorial review!', 'revisionary') . ' ';
 			}
 			
 			require_once( dirname(__FILE__).'/admin/revision-action_rvy.php');

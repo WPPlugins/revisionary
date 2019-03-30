@@ -16,35 +16,42 @@ class RevisionaryAdminFiltersItemUI {
 	}
 	
 	function add_js() {
-		global $post;
-		if ( ! empty($post->post_type) )
-			$object_type = $post->post_type;
-		else
-			$object_type = awp_post_type_from_uri();
-
-		$object_id = rvy_detect_post_id();
+		global $post, $revisionary;
 		
-		if ( $type_obj = get_post_type_object( $object_type ) ) {
-			if ( ! $object_id || agp_user_can( $type_obj->cap->edit_post, $object_id, '', array( 'skip_revision_allowance' => true ) ) ) {
-				// for logged user who can fully edit a published post, clarify the meaning of setting future publish date
-				?>
-				<script type="text/javascript">
-				/* <![CDATA[ */
-				jQuery(document).ready( function($) {
-					postL10n.schedule = "<?php _e('Schedule Revision', 'revisionary' )?>";
-				});
-				/* ]]> */
-				</script>
-				<?php
-				
-				return;
+		if ( ! $revisionary->isBlockEditorActive() ) {
+			if ( ! empty($post->post_type) )
+				$object_type = $post->post_type;
+			else
+				$object_type = awp_post_type_from_uri();
+
+			$object_id = rvy_detect_post_id();
+			
+			if ( $type_obj = get_post_type_object( $object_type ) ) {
+				if ( ! $object_id || agp_user_can( $type_obj->cap->edit_post, $object_id, '', array( 'skip_revision_allowance' => true ) ) ) {
+					// for logged user who can fully edit a published post, clarify the meaning of setting future publish date
+					?>
+					<script type="text/javascript">
+					/* <![CDATA[ */
+					jQuery(document).ready( function($) {
+						postL10n.schedule = "<?php _e('Schedule Revision', 'revisionary' )?>";
+					});
+					/* ]]> */
+					</script>
+					<?php
+					
+					return;
+				}
 			}
 		}
-		
+
 		wp_deregister_script( 'autosave' );
 		wp_dequeue_script( 'autosave' );
 
 ?>
+
+<?php
+global $revisionary;
+if ( ! $revisionary->isBlockEditorActive() ) :?>
 <script type="text/javascript">
 /* <![CDATA[ */
 jQuery(document).ready( function($) {
@@ -56,6 +63,8 @@ jQuery(document).ready( function($) {
 });
 /* ]]> */
 </script>
+<?php endif;?>
+
 <style>
 div.num-revisions, #post-preview{ display:none; }
 </style>

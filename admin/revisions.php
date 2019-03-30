@@ -212,7 +212,7 @@ default :
 				switch( $revision->post_status ) :
 				case 'future' :
 					$caption = str_replace( ' ', '&nbsp;', __('Publish Now', 'revisionary') );
-					$link = wp_nonce_url( add_query_arg( array( 'revision' => $revision->ID, 'diff' => false, 'action' => 'restore' ) ), "restore-post_$rvy_post->ID|$revision->ID" );
+					$link = wp_nonce_url( add_query_arg( array( 'revision' => $revision->ID, 'diff' => false, 'action' => 'restore', 'rvy_redirect' => 'manager' ) ), "restore-post_$rvy_post->ID|$revision->ID" );
 					break;
 				case 'pending' :
 					if ( strtotime($revision->post_date_gmt) > agp_time_gmt() ) {
@@ -221,11 +221,11 @@ default :
 						$caption = str_replace( ' ', '&nbsp;', __('Publish Now', 'revisionary') );
 					}
 					
-					$link = wp_nonce_url( add_query_arg( array( 'revision' => $revision->ID, 'diff' => false, 'action' => 'approve' ) ), "approve-post_$rvy_post->ID|$revision->ID" );
+					$link = wp_nonce_url( add_query_arg( array( 'revision' => $revision->ID, 'diff' => false, 'action' => 'approve', 'rvy_redirect' => 'manager' ) ), "approve-post_$rvy_post->ID|$revision->ID" );
 					break;
 				default :
 					$caption = str_replace( ' ', '&nbsp;', __('Restore Now', 'revisionary') );
-					$link = wp_nonce_url( add_query_arg( array( 'revision' => $revision->ID, 'diff' => false, 'action' => 'restore' ) ), "restore-post_$rvy_post->ID|$revision->ID" );
+					$link = wp_nonce_url( add_query_arg( array( 'revision' => $revision->ID, 'diff' => false, 'action' => 'restore', 'rvy_redirect' => 'manager' ) ), "restore-post_$rvy_post->ID|$revision->ID" );
 				endswitch;
 		
 				$restore_link = '<a href="' . $link . '">' .$caption . "</a> ";

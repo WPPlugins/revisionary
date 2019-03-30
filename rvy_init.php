@@ -499,3 +499,18 @@ function rvy_halt( $msg, $title = '' ) {
 	}
 	wp_die( $msg, $title, array( 'response' => 200 ) );
 }
+
+function _revisionary_dashboard_dismiss_msg() {
+	$dismissals = get_option( 'revisionary_dismissals' );
+	if ( ! is_array( $dismissals ) )
+		$dismissals = array();
+
+	$msg_id = ( isset( $_REQUEST['msg_id'] ) ) ? $_REQUEST['msg_id'] : 'intro_revisor_role';
+	$dismissals[$msg_id] = true;
+	update_option( 'rvy_dismissals', $dismissals );
+}
+
+// thanks to GravityForms for the nifty dismissal script
+if ( in_array( basename($_SERVER['PHP_SELF']), array('admin.php', 'admin-ajax.php') ) ) {
+	add_action( 'wp_ajax_rvy_dismiss_msg', '_revisionary_dashboard_dismiss_msg' );
+}

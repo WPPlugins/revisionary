@@ -446,3 +446,16 @@ font-style: italic;
 div.publishpress-headline {line-height:25px}
 span.publishpress-thanks{margin-left:5px;color:#655997;white-space:nowrap}
 span.publishpress-thanks,#akmin span.publishpress-thanks a,#akmin span.publishpress-thanks a:visited {color:#655997;font-weight:bold;}
+
+.rvy-admin-notice {
+padding:10px;
+line-height:18px;
+position:relative;
+}
+.rvy-admin-notice-plugin {
+margin-top:30px;
+margin-right:120px;
+}
+#rvy_dashboard_message, .rvy-admin-notice, .rvy-admin-notice-plugin{
+padding:10px;	
+}

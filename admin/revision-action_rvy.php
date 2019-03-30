@@ -101,8 +101,6 @@ function rvy_revision_approve() {
 		
 		$db_action = false;
 		
-		$query_args = array( 'message' => 5, 'revision' => $post->ID, 'action' => 'view' );
-		
 		if ( strtotime( $revision->post_date_gmt ) <= agp_time_gmt() ) {
 			$status_obj = get_post_status_object( $revision->post_status );
 
@@ -117,27 +115,8 @@ function rvy_revision_approve() {
 				
 				$wpdb->update( $wpdb->posts, $data, array( 'post_type' => 'revision', 'ID' => $revision->ID ) );
 				
-				wp_restore_post_revision( $revision->ID );
+				wp_restore_post_revision( $revision->ID, array( 'post_content', 'post_title', 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' ) );
 				$db_action = true;
-
-				// restore original meta fields from published post
-				$stored_revision_fields = array();
-				if ( $postmeta = $wpdb->get_results( "SELECT meta_key, meta_value FROM $wpdb->postmeta WHERE post_id = '$revision_id'", ARRAY_A ) ) {
-					foreach( $postmeta as $row ) {
-						$stored_revision_fields[ $row['meta_key'] ] = true;
-									
-						$row['post_id'] = $revision->post_parent;					
-						
-						if ( is_array($row['meta_value']) && ( count($row['meta_value'] <= 1 ) ) )
-							$row['meta_value'] = maybe_unserialize($row['meta_value']);	
-						
-						if ( $meta_id = $wpdb->get_var( $wpdb->prepare( "SELECT meta_id FROM $wpdb->postmeta WHERE meta_key = %s AND post_id = %d", $row['meta_key'], $revision->post_parent ) ) ) {						
-							$wpdb->update( $wpdb->postmeta, $row, array( 'meta_id' => $meta_id ) );					
-						} else {					
-							$wpdb->insert( $wpdb->postmeta, $row );					
-						}
-					}
-				}
 
 				rvy_format_content( $revision->post_content, $revision->post_content_filtered, $post->ID );
 				
@@ -146,7 +125,7 @@ function rvy_revision_approve() {
 
 			$revision_id = $revision->post_parent;
 			$revision_status = '';
-			$last_arg = "&published_post=$revision->ID";
+			$last_arg = array( 'revision_action' => 1, 'published_post' => $revision->ID );
 			$scheduled = '';
 		} else {
 			if ( 'future' != $revision->post_status ) {
@@ -160,7 +139,7 @@ function rvy_revision_approve() {
 
 			$revision_id = $revision->ID;
 			$revision_status = 'future';
-			$last_arg = "&scheduled=$revision->ID";
+			$last_arg = array( "revision_action" => 1, 'scheduled' => $revision->ID );
 			$scheduled = $revision->post_date;
 		}
 		
@@ -177,7 +156,11 @@ function rvy_revision_approve() {
 		if ( $scheduled ) {
 			$datef = __awp( 'M j, Y @ g:i a' );
 			$message .= sprintf( __('It will be published on %s', 'revisionary' ), agp_date_i18n( $datef, strtotime($revision->post_date) ) ) . "\r\n\r\n";
-			$message .= __( 'Review it here: ', 'revisionary' ) . admin_url("admin.php?page=rvy-revisions&action=view&revision={$revision->ID}") . "\r\n\r\n";
+			
+			$preview_link = add_query_arg( array( 'preview' => '1', 'post_type' => 'revision' ), get_post_permalink( $revision->ID ) );
+			$message .= __( 'Preview it here: ', 'revisionary' ) . $preview_link . "\r\n\r\n";
+
+			$message .= __( 'Management Screen: ', 'revisionary' ) . admin_url("admin.php?page=rvy-revisions&action=view&revision={$revision->ID}") . "\r\n";
 		} else {
 			$message .= __( 'View it online: ', 'revisionary' ) . get_permalink($post->ID) . "\r\n";	
 		}
@@ -203,7 +186,11 @@ function rvy_revision_approve() {
 			if ( $scheduled ) {
 				$datef = __awp( 'M j, Y @ g:i a' );
 				$message .= sprintf( __('It will be published on %s', 'revisionary' ), agp_date_i18n( $datef, strtotime($revision->post_date) ) ) . "\r\n\r\n";
-				$message .= __( 'Review it here: ', 'revisionary' ) . admin_url("admin.php?page=rvy-revisions&action=view&revision={$revision->ID}") . "\r\n\r\n";
+				
+				$preview_link = add_query_arg( array( 'preview' => '1', 'post_type' => 'revision' ), get_post_permalink( $revision->ID ) );
+				$message .= __( 'Preview it here: ', 'revisionary' ) . $preview_link . "\r\n\r\n";
+
+				$message .= __( 'Management Screen: ', 'revisionary' ) . admin_url("admin.php?page=rvy-revisions&action=view&revision={$revision->ID}") . "\r\n";
 			} else {
 				$message .= __( 'View it online: ', 'revisionary' ) . get_permalink($post->ID) . "\r\n";	
 			}
@@ -213,13 +200,16 @@ function rvy_revision_approve() {
 			}
 		}
 		
-		// possible TODO: support redirect back to WP post/page edit
-		//$redirect = add_query_arg( $query_args, get_edit_post_link( $post->ID, 'url' ) );
-		
-		$redirect = "admin.php?page=rvy-revisions&revision=$revision_id&action=view&revision_status=$revision_status{$last_arg}";
+		if ( empty( $_REQUEST['rvy_redirect'] ) && ! $scheduled ) {
+			$redirect = get_permalink($post->ID);
+		} elseif ( 'manager' == $_REQUEST['rvy_redirect'] ) {
+			$redirect = add_query_arg( $last_arg, "admin.php?page=rvy-revisions&revision=$revision_id&action=view&revision_status=$revision_status" );
+		} else {
+			$redirect = add_query_arg( array_merge( $last_arg, array( 'revision_status' => $revision_status ) ), $_REQUEST['rvy_redirect'] );
+		}
 
 	} while (0);
-
+	
 	
 
 	if ( ! $redirect ) {
@@ -253,20 +243,53 @@ function rvy_revision_restore() {
 		}
 
 		check_admin_referer( "restore-post_{$post->ID}|$revision->ID" );
-		wp_restore_post_revision( $revision_id );
+		//wp_restore_post_revision( $revision_id );
+
+		global $wpdb;
+				
+		$data = array( 'post_status' => 'inherit', 'post_date' => $revision->post_modified, 'post_date_gmt' => $revision->post_modified );
+		
+		if ( class_exists('WPCom_Markdown') && ! defined( 'RVY_DISABLE_MARKDOWN_WORKAROUND' ) )
+			$data['post_content_filtered'] = $revision->post_content;
+		
+		$wpdb->update( $wpdb->posts, $data, array( 'post_type' => 'revision', 'ID' => $revision->ID ) );
+		
+		wp_restore_post_revision( $revision->ID, array( 'post_content', 'post_title', 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' ) );
+
+		// restore original meta fields from published post
+		if ( $postmeta = $wpdb->get_results( "SELECT meta_key, meta_value FROM $wpdb->postmeta WHERE post_id = '$revision_id'", ARRAY_A ) ) {
+			foreach( $postmeta as $row ) {		
+				$row['post_id'] = $revision->post_parent;					
+				
+				if ( is_array($row['meta_value']) && ( count($row['meta_value'] <= 1 ) ) )
+					$row['meta_value'] = maybe_unserialize($row['meta_value']);	
+				
+				if ( $meta_id = $wpdb->get_var( $wpdb->prepare( "SELECT meta_id FROM $wpdb->postmeta WHERE meta_key = %s AND post_id = %d", $row['meta_key'], $revision->post_parent ) ) ) {						
+					$wpdb->update( $wpdb->postmeta, $row, array( 'meta_id' => $meta_id ) );					
+				} else {					
+					$wpdb->insert( $wpdb->postmeta, $row );					
+				}
+			}
+		}
 
 		rvy_format_content( $revision->post_content, $revision->post_content_filtered, $post->ID );
 
-		// possible TODO: support redirect back to WP post/page edit
-		//$query_args = array( 'message' => 5, 'revision' => $revision->ID, 'action' => 'view', 'revision_status' => '' );
+		if ( 'inherit' == $revision->post_status ) {
+			$last_arg = array( 'revision_action' => 1, 'restored_post' => $post->ID );
+		} else {
+			$last_arg = array( 'revision_action' => 1, 'published_post' => $post->ID );
+		}
 
-		if ( 'inherit' == $revision->post_status )
-			$last_arg = "&restored_post=$post->ID";
-		else
-			$last_arg = "&published_post=$post->ID";
-			
-		//$redirect = add_query_arg( $query_args, get_edit_post_link( $post->ID, 'url' ) );
-		$redirect = "admin.php?page=rvy-revisions&revision={$post->ID}&action=view{$last_arg}";
+		$redirect = add_query_arg( $last_arg, "admin.php?page=rvy-revisions&revision={$post->ID}&action=view" );
+
+		if ( empty( $_REQUEST['rvy_redirect'] ) && ! $scheduled ) {
+			$redirect = get_permalink($post->ID);
+		} elseif ( 'manager' == $_REQUEST['rvy_redirect'] ) {
+			$redirect = add_query_arg( $last_arg, "admin.php?page=rvy-revisions&revision={$post->ID}&action=view" );
+		} else {
+			$redirect = add_query_arg( $last_arg, $_REQUEST['rvy_redirect'] );
+		}
+
 	} while (0);
 
 	if ( ! $redirect ) {
@@ -285,15 +308,17 @@ function rvy_do_revision_restore( $revision_id, $actual_revision_status = '' ) {
 	global $wpdb;
 
 	if ( $revision = wp_get_post_revision( $revision_id ) ) {
+		$revision_date = $revision->post_date;
 		$revision_date_gmt = $revision->post_date_gmt;
 		
-		wp_restore_post_revision($revision_id);
+		wp_restore_post_revision( $revision_id, array( 'post_content', 'post_title', 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' ) );
 
-		// @todo: why does post_date_gmt get set equal to post_date?
-		$wpdb->query( $wpdb->prepare( "UPDATE $wpdb->posts SET post_date_gmt = %s WHERE post_type='revision' AND ID = %d", $revision_date_gmt, $revision->ID ) );
+		// @todo: why do revision post_date, post_date_gmt get changed?
+		$wpdb->query( $wpdb->prepare( "UPDATE $wpdb->posts SET post_date = %s, post_date_gmt = %s WHERE post_type='revision' AND ID = %d", $revision_date, $revision_date_gmt, $revision->ID ) );
 		
 		if ( ( 'future' == $actual_revision_status ) && rvy_get_option( 'scheduled_revision_update_post_date') ) {
-			$post_arr = (array) get_post( $revision->post_parent );
+			//$post_arr = (array) get_post( $revision->post_parent );
+			$post_arr = array( 'ID' => $revision->post_parent );
 			$post_arr['post_date'] = $revision->post_date;
 			$post_arr['post_modified'] = $revision->post_modified;
 			unset( $post_arr['post_date_gmt'] );

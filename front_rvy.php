@@ -185,8 +185,9 @@ class RevisionaryFront {
 					case 'pending' :
 						if ( strtotime( $revision->post_date_gmt ) > agp_time_gmt() ) {
 							$class = 'pending_future';
-							$date_msg = sprintf( __('(for publication on %s)', 'revisionary'), $date );
-							$link_caption = sprintf( __( 'Schedule this Pending Revision', 'revisionary' ), $date );
+							$edit_url = 'wp-admin/' . "admin.php?page=rvy-revisions&amp;action=view&amp;revision=$revision_id";
+							$date_msg = sprintf( __('(for publication on %s%s%s)', 'revisionary'), "<a href='$edit_url'>", $date, '</a>' );
+							$link_caption = __( 'Schedule this Pending Revision', 'revisionary' );
 						} else {
 							$class = 'pending';
 							$date_msg = '';
@@ -196,7 +197,8 @@ class RevisionaryFront {
 						
 					case 'future' :
 						$class = 'future';
-						$date_msg = sprintf( __('(already scheduled for publication on %s)', 'revisionary'), $date );
+						$edit_url = 'wp-admin/' . "admin.php?page=rvy-revisions&amp;action=view&amp;revision=$revision_id";
+						$date_msg = sprintf( __('(already scheduled for publication on %s%s%s)', 'revisionary'), "<a href='$edit_url'>", $date, '</a>' );
 						$link_caption = sprintf( __( 'Publish now', 'revisionary' ), $date );
 						break;
 	
@@ -207,11 +209,13 @@ class RevisionaryFront {
 						break;
 					}
 
+					$redirect_arg = ( ! empty($_REQUEST['rvy_redirect']) ) ? "&rvy_redirect={$_REQUEST['rvy_redirect']}" : '';
+
 					if ( in_array( $revision->post_status, array( 'pending' ) ) ) {
-						$link = wp_nonce_url( 'wp-admin/' . "admin.php?page=rvy-revisions&amp;revision=$revision_id&amp;diff=false&amp;action=approve", "approve-post_$published_post_id|$revision_id" );
+						$link = wp_nonce_url( 'wp-admin/' . "admin.php?page=rvy-revisions&amp;revision=$revision_id&amp;diff=false&amp;action=approve$redirect_arg", "approve-post_$published_post_id|$revision_id" );
 					
 					} elseif ( in_array( $revision->post_status, array( 'inherit', 'future' ) ) ) {
-						$link = wp_nonce_url( 'wp-admin/' . "admin.php?page=rvy-revisions&amp;revision=$revision_id&amp;diff=false&amp;action=restore", "restore-post_$published_post_id|$revision_id" );
+						$link = wp_nonce_url( 'wp-admin/' . "admin.php?page=rvy-revisions&amp;revision=$revision_id&amp;diff=false&amp;action=restore$redirect_arg", "restore-post_$published_post_id|$revision_id" );
 					
 					} else
 						$link = '';

@@ -112,13 +112,36 @@ class RevisionaryAdmin
 			}
 			
 			add_filter( 'get_post_time', array(&$this, 'flt_get_post_time'), 10, 3 );
+
+			if ( ! empty( $_REQUEST['revision_action'] ) ) {
+				add_action( 'all_admin_notices', array( &$this, 'revision_action_notice' ) );
+			}
 		}
 
 		add_action( 'post_submitbox_start', array( &$this, 'pending_rev_checkbox' ) );
 		add_action( 'post_submitbox_misc_actions', array( &$this, 'publish_metabox_time_display' ) );
 	}
 
-  function flt_dashboard_recent_posts_query_args( $query_args ) {
+	function revision_action_notice() {
+			if ( ! empty($_GET['restored_post'] ) ) {
+				$msg = __('The revision was restored.', 'revisionary');
+				
+			} elseif ( ! empty($_GET['scheduled'] ) ) {
+				$msg = __('The revision was scheduled for publication.', 'revisionary');
+		
+			} elseif ( ! empty($_GET['published_post'] ) ) {
+				$msg = __('The revision was published.', 'revisionary');
+			} else {
+				return;
+			}
+
+			?>
+			<div class='updated'><?php echo $msg ?>
+			</div>
+			<?php	
+	}
+
+	function flt_dashboard_recent_posts_query_args( $query_args ) {
 		if ( 'future' == $query_args['post_status'] ) {
 			add_filter( 'posts_clauses_request', array( &$this, 'flt_dashboard_query_clauses' ) );
 		}
@@ -143,8 +166,8 @@ class RevisionaryAdmin
 		if ( $revised_post = get_post( (int) $_REQUEST['post_id'] ) ) {
 			$status = sanitize_key( $_REQUEST['revision_submitted'] );
 
-			if ( $revisions = rvy_get_post_revisions( $revised_post->ID, $status ) ) {  // @todo: retrieve revision_id in block editor js, pass as redirect arg
-				foreach( $revisions as $revision ) { // default ordering is by post_date desc
+			if ( $revisions = rvy_get_post_revisions( $revised_post->ID, $status, array( 'order' => 'DESC', 'orderby' => 'ID' ) ) ) {  // @todo: retrieve revision_id in block editor js, pass as redirect arg
+				foreach( $revisions as $revision ) {
 					if ( $revision->post_author == $current_user->ID ) {
 						$args = array( 'post_arr' => (array) $revision, 'post_id' => $revised_post->ID );
 						
@@ -158,7 +181,31 @@ class RevisionaryAdmin
 	function add_preview_action( $actions, $post ) {
 		if ( 'revision' == $post->post_type ) {
 			if ( current_user_can( 'edit_post', $post->ID ) ) {
-				$actions['view'] = $actions['view'] = '<a href="' . esc_url( add_query_arg( 'preview', '1', get_permalink( $post->ID ) . '&post_type=revision' ) ) . '" title="' . esc_attr( sprintf( __( 'Preview &#8220;%s&#8221;' ), $post->post_title ) ) . '" rel="permalink">' . __( 'Preview' ) . '</a>';
+				global $revisionary;
+				static $block_editor;
+
+				if ( ! isset( $block_editor ) ) {
+					$block_editor = $revisionary->isBlockEditorActive();
+				}
+
+				if ( $block_editor ) {
+					$type_obj = get_post_type_object( $post->post_type );
+					$edit_metacap = ( $type_obj ) ? $type_obj->cap->edit_post : 'edit_post';
+					
+					$url = parse_url($_SERVER['REQUEST_URI']);
+					$url_query = ( ! empty( $url['query'] ) ) ? $url['query'] : '';
+					$redirect_url = admin_url('edit.php?' . $url_query);
+
+					if ( agp_user_can( $edit_metacap, $post->ID, '', array( 'skip_revision_allowance' => true ) ) ) {
+						$preview_link = '<a href="' . esc_url( add_query_arg( array( 'preview' => '1', 'post_type' => 'revision', 'rvy_redirect' => esc_url($redirect_url) ), get_post_permalink( $post->ID ) ) )  . '" title="' . esc_attr( sprintf( __( 'Preview & Approve &#8220;%s&#8221;' ), $post->post_title ) ) . '" rel="permalink">' . __( 'Approval' ) . '</a>';
+					} else {
+						$preview_link = '<a href="' . esc_url( add_query_arg( array( 'preview' => '1', 'post_type' => 'revision', 'rvy_redirect' => esc_url($redirect_url) ), get_post_permalink( $post->ID ) ) ) . '" title="' . esc_attr( sprintf( __( 'Preview &#8220;%s&#8221;' ), $post->post_title ) ) . '" rel="permalink">' . __( 'Preview' ) . '</a>';
+					}
+
+					$actions = array_merge( array( 'view' => $preview_link ), $actions );
+				} else {
+					$actions['view'] = '<a href="' . esc_url( add_query_arg( array( 'preview' => '1', 'post_type' => 'revision', 'rvy_redirect' => esc_url($redirect_url) ), get_post_permalink( $post->ID ) ) ) . '" title="' . esc_attr( sprintf( __( 'Preview &#8220;%s&#8221;' ), $post->post_title ) ) . '" rel="permalink">' . __( 'Preview' ) . '</a>';
+				}
 			}
 		}
 		
@@ -313,6 +360,19 @@ class RevisionaryAdmin
 			);
 			wp_localize_script( 'rvy_post', 'rvyPostEdit', $args );
 		}
+
+		// Gutenberg defaults to pending revision approval via front end preview
+		if ( ( 'edit.php' == $pagenow ) && $revisionary->isBlockEditorActive() ) :?>
+			<script type="text/javascript">
+			/* <![CDATA[ */
+			jQuery(document).ready( function($) {
+				$('table.wp-list-table a.row-title').each(function() {
+					$(this).attr('href', $(this).attr('href').replace('wp-admin/admin.php?page=rvy-revisions&action=view&revision=','?post_type=revision&p=') + '&preview=1');
+				});
+			});
+			/* ]]> */
+			</script>
+		<?php endif;
 
 		if( false !== strpos( urldecode($_SERVER['REQUEST_URI']), 'admin.php?page=rvy-revisions' ) ) {
 			
@@ -532,9 +592,8 @@ jQuery(document).ready( function($) {
 				}
 			
 			} elseif ( 'preview' == $operation ) {
-				$link = add_query_arg( 'post_type', 'revision', $link );
-				$link = add_query_arg( 'preview', 1, $link );
-				
+				$link = add_query_arg( array( 'preview' => 1, 'post_type' => 'revision' ), $link );
+
 			} elseif ( 'delete' == $operation ) {
 				if ( $object_type && $id ) {
 					$link = str_replace( "$object_type.php", 'admin.php?page=rvy-revisions', $link );
@@ -563,7 +622,7 @@ jQuery(document).ready( function($) {
 		if ( $post = get_post( $id ) ) {
 			if ( ( 'revision' == $post->post_type ) && in_array( $post->post_status, array( 'pending', 'future' ) ) ) {
 				$link = $this->convert_link( $link, 'revision', 'manage' );
-			
+
 				global $rvy_any_listed_revisions;
 				
 				if ( ! isset( $rvy_any_listed_revisions ) )
