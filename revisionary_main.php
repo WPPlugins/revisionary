@@ -371,6 +371,8 @@ class Revisionary
 
 		$published_post = get_post( $post_arr['ID'] );
 
+		$object_type = isset($post_arr['post_type']) ? $post_arr['post_type'] : '';
+	
 		$post_arr['post_type'] = 'revision';
 		$post_arr['post_status'] = 'pending';
 		$post_arr['post_parent'] = $post_arr['ID'];  // side effect: don't need to filter page parent selection because parent is set to published revision
@@ -492,6 +494,8 @@ class Revisionary
 					return $data;
 			}
 			
+			$object_type = isset($post_arr['post_type']) ? $post_arr['post_type'] : '';
+		
 			$post_arr['post_type'] = 'revision';
 			$post_arr['post_status'] = 'future';
 			$post_arr['post_parent'] = $post_arr['ID'];  // side effect: don't need to filter page parent selection because parent is set to published revision

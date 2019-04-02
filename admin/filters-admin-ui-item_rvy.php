@@ -17,7 +17,7 @@ class RevisionaryAdminFiltersItemUI {
 	
 	function add_js() {
 		global $post, $revisionary;
-		
+
 		if ( ! $revisionary->isBlockEditorActive() ) {
 			if ( ! empty($post->post_type) )
 				$object_type = $post->post_type;

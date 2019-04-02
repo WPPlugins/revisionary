@@ -188,13 +188,13 @@ class RevisionaryAdmin
 					$block_editor = $revisionary->isBlockEditorActive();
 				}
 
+				$url = parse_url($_SERVER['REQUEST_URI']);
+				$url_query = ( ! empty( $url['query'] ) ) ? $url['query'] : '';
+				$redirect_url = admin_url('edit.php?' . $url_query);
+
 				if ( $block_editor ) {
 					$type_obj = get_post_type_object( $post->post_type );
 					$edit_metacap = ( $type_obj ) ? $type_obj->cap->edit_post : 'edit_post';
-					
-					$url = parse_url($_SERVER['REQUEST_URI']);
-					$url_query = ( ! empty( $url['query'] ) ) ? $url['query'] : '';
-					$redirect_url = admin_url('edit.php?' . $url_query);
 
 					if ( agp_user_can( $edit_metacap, $post->ID, '', array( 'skip_revision_allowance' => true ) ) ) {
 						$preview_link = '<a href="' . esc_url( add_query_arg( array( 'preview' => '1', 'post_type' => 'revision', 'rvy_redirect' => esc_url($redirect_url) ), get_post_permalink( $post->ID ) ) )  . '" title="' . esc_attr( sprintf( __( 'Preview & Approve &#8220;%s&#8221;' ), $post->post_title ) ) . '" rel="permalink">' . __( 'Approval' ) . '</a>';

@@ -3,7 +3,7 @@ Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 4.1
 Tested up to: 5.1
-Stable Tag: 1.3.1
+Stable Tag: 1.3.2
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -44,6 +44,12 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 
 == Changelog ==
+
+= 1.3.2 - 29 Mar 2019 =
+* Fixed : Email notifications were missing "Post" / "Page" caption
+* Fixed : PHP notices with Classic Editor
+* Fixed : With Classic Editor, revision approval from preview did not redirect back to Edit Posts / Pages screen
+* Fixed : In Classic Editor, setting a future date did not recaption Publish button to "Schedule Revision" if post has private visibility
 
 = 1.3.1 - 29 Mar 2019 =
 * Fixed : Scheduled Revision publication stripped out categories and tags, if "Update Publish Date" setting enabled
