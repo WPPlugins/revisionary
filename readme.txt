@@ -3,7 +3,7 @@ Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 4.1
 Tested up to: 5.1
-Stable Tag: 1.3.2
+Stable Tag: 1.3.3
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -44,6 +44,10 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 
 == Changelog ==
+
+= 1.3.3 - 2 Apr 2019 =
+* Fixed : Scheduled Revision preview: "Publish Now" link failed with a fatal error
+* Change : Settings link in Plugins Row
 
 = 1.3.2 - 29 Mar 2019 =
 * Fixed : Email notifications were missing "Post" / "Page" caption

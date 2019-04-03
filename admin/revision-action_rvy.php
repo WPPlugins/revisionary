@@ -310,7 +310,7 @@ function rvy_do_revision_restore( $revision_id, $actual_revision_status = '' ) {
 	if ( $revision = wp_get_post_revision( $revision_id ) ) {
 		$revision_date = $revision->post_date;
 		$revision_date_gmt = $revision->post_date_gmt;
-		
+
 		wp_restore_post_revision( $revision_id, array( 'post_content', 'post_title', 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' ) );
 
 		// @todo: why do revision post_date, post_date_gmt get changed?

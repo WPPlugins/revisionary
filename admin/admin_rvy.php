@@ -24,6 +24,8 @@ class RevisionaryAdmin
 	var $revision_save_in_progress;
 	
 	function __construct() {
+		global $pagenow;
+
 		$script_name = $_SERVER['SCRIPT_NAME'];
 		$request_uri = $_SERVER['REQUEST_URI'];
 		
@@ -120,6 +122,11 @@ class RevisionaryAdmin
 
 		add_action( 'post_submitbox_start', array( &$this, 'pending_rev_checkbox' ) );
 		add_action( 'post_submitbox_misc_actions', array( &$this, 'publish_metabox_time_display' ) );
+
+		if ( in_array( $pagenow, array( 'plugins.php', 'plugin-install.php' ) ) ) {
+			require_once( dirname(__FILE__).'/admin-plugins_rvy.php' );
+			$rvy_plugin_admin = new Rvy_Plugin_Admin();
+		}
 	}
 
 	function revision_action_notice() {

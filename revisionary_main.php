@@ -430,7 +430,7 @@ class Revisionary
 	function flt_insert_post_data( $data, $postarr ) {
 		if ( ( 'future' == $data['post_status'] ) && ( rvy_is_status_published( $postarr['post_status'] ) ) ) {
 			// don't interfere with scheduling of unpublished drafts
-			if ( $stored_status = get_post_field ( 'post_status', rvy_get_post_id() ) ) {
+			if ( $stored_status = get_post_field ( 'post_status', rvy_detect_post_id() ) ) {
 			
 				//if ( in_array( $_POST['original_post_status'], array( 'publish', 'private' ) )  || in_array( $_POST['hidden_post_status'], array( 'publish', 'private' ) ) )
 				if ( rvy_is_status_published( $stored_status ) ) {
