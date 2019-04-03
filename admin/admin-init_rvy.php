@@ -106,7 +106,7 @@ function rvy_admin_init() {
 
 function _rvy_intro_notice() {
 	if ( current_user_can( 'edit_users') ) {
-		$message = __( '<strong>Welcome to Revisionary!</strong> To allow a user to submit revisions to your published posts, set their role to "Revisor"', 'revisionary' );
+		$message = __( '<strong>Welcome to Revisionary!</strong> To allow a user to submit revisions to your published posts and pages, set their role to "Revisor"', 'revisionary' );
 		rvy_dismissable_notice( 'intro_revisor_role', $message );
 	}
 }

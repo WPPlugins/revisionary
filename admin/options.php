@@ -246,7 +246,7 @@ if ( rvy_get_option('display_hints', $sitewide, $customize_defaults) ) {
 	</div>
 	<?php
 
-	$message = __( '<strong>Getting Started:</strong> To allow a user to submit Revisions to your published posts, set their role to "Revisor"', 'revisionary' );
+	$message = __( '<strong>Getting Started:</strong> To allow a user to submit Revisions to your published posts and pages, set their role to "Revisor"', 'revisionary' );
 	rvy_dismissable_notice( 'intro_revisor_role_settings', $message );
 }
 

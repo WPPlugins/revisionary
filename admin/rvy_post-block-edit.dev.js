@@ -30,7 +30,18 @@ jQuery(document).ready( function($) {
 								var redirectProp = 'redirectURLscheduled';
 
 								if ( typeof rvyObjEdit[redirectProp] != undefined ) {
-									$(location).attr("href", rvyObjEdit[redirectProp]);
+									var rurl = rvyObjEdit[redirectProp];
+									var recipients = $('input[name="prev_cc_user[]"]:checked');
+									
+									if ( recipients.length ) {
+										var cc = recipients.map(function() {
+											return $(this).val();
+										}).get().join(',');
+
+										rurl = rurl + '&cc=' + cc;
+									}
+
+									$(location).attr("href", rurl);
 								}
 							}
 						}

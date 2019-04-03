@@ -9,17 +9,17 @@ add_action( 'rest_api_init', array( 'RVY_RestAPI', 'register_scheduled_rev_meta_
 class RVY_RestAPI {
     // register a postmeta field to flag the need for a redirect following scheduled revision creation
     public static function register_scheduled_rev_meta_field() {
-		$post_types = get_post_types( array( 'public' => true ) );
+			$post_types = get_post_types( array( 'public' => true ) );
 
-		foreach( $post_types as $post_type ) {
-			// Thanks to Josh Pollock for demonstrating this:
-			// https://torquemag.io/2015/07/working-with-post-meta-data-using-the-wordpress-rest-api/
-			register_rest_field( $post_type, 'new_scheduled_revision', array(
-				'get_callback' => array( 'RVY_RestAPI', 'get_new_scheduled_revision_flag' ),
-				'schema' => null,
-				)
-			);
-		}
+			foreach( $post_types as $post_type ) {
+				// Thanks to Josh Pollock for demonstrating this:
+				// https://torquemag.io/2015/07/working-with-post-meta-data-using-the-wordpress-rest-api/
+				register_rest_field( $post_type, 'new_scheduled_revision', array(
+					'get_callback' => array( 'RVY_RestAPI', 'get_new_scheduled_revision_flag' ),
+					'schema' => null,
+					)
+				);
+			}
     }
         
     public static function get_new_scheduled_revision_flag( $object ) {

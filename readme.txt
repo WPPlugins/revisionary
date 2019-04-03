@@ -3,7 +3,7 @@ Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 4.1
 Tested up to: 5.1
-Stable Tag: 1.3.3
+Stable Tag: 1.3.4
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -33,17 +33,22 @@ Revisionary enables qualified users to submit changes to currently published pos
 
 == Screenshots ==
 
-1. Pending Revision Creation (Gutenberg screenshot coming soon!)
-2. Pending Revision Confirmation
-3. Pending Revision Email Notification
-4. Dashboard Right Now Count (also in Activity > Publishing Soon)
+1. Pending Revision Submission
+2. Email Notification Recipients
+3. Pending Revision Confirmation
+4. Pending Revisions in Dashboard Right Now Count
 5. Pending Revisions in Edit Pages Listing
-6. Editor / Administrator views submission in Revisions Manager
-7. Difference Display in Revisions Manager
-8. Editor / Administrator views preview of Pending Revision
-
+6. Pending Revision Preview / Approval
+7. Pending Revision Difference Display
+8. Scheduled Revision Creation (unrestricted editor)
+9. Scheduled Revision Confirmation
+10. Scheduled Revisions in Publishing Soon list
+11. Revisions Manager
 
 == Changelog ==
+
+= 1.3.4 - 2 Apr 2019 =
+* Fixed : Pending Revision Notifications were not sent from Gutenberg editor if configured to send "by default" (selectable recipients)
 
 = 1.3.3 - 2 Apr 2019 =
 * Fixed : Scheduled Revision preview: "Publish Now" link failed with a fatal error

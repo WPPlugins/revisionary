@@ -176,9 +176,16 @@ class RevisionaryAdmin
 			if ( $revisions = rvy_get_post_revisions( $revised_post->ID, $status, array( 'order' => 'DESC', 'orderby' => 'ID' ) ) ) {  // @todo: retrieve revision_id in block editor js, pass as redirect arg
 				foreach( $revisions as $revision ) {
 					if ( $revision->post_author == $current_user->ID ) {
-						$args = array( 'post_arr' => (array) $revision, 'post_id' => $revised_post->ID );
+						if ( time() - strtotime( $revision->post_modified_gmt ) < 90 ) { // sanity check in finding the revision that was just submitted
+							$args = array( 'revision_id' => $revision->ID, 'published_post' => $revised_post, 'object_type' => $revised_post->post_type );
+							if ( ! empty( $_REQUEST['cc'] ) ) {
+								$args['selected_recipients'] = explode( ',', $_REQUEST['cc'] );
+							}
+
+							$revisionary->do_notifications( $status, $status, (array) $revision, $args );
+						}
 						
-						rvy_halt( $revisionary->get_revision_msg( $revision, $args ) );
+						rvy_halt( $revisionary->get_revision_msg( $revision, array( 'post_arr' => (array) $revision, 'post_id' => $revised_post->ID ) ) );
 					}
 				}
 			}

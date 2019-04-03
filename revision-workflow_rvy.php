@@ -8,7 +8,7 @@ class Rvy_Revision_Workflow_UI {
             return;
         }
 
-        $defaults = array( 'revision_id' => 0, 'published_post' => false, 'object_type' => '' );
+        $defaults = array( 'revision_id' => 0, 'published_post' => false, 'object_type' => '', 'selected_recipients' => array() );
         $args = array_merge( $defaults, $args );
         foreach( array_keys($defaults) as $var ) { $$var = $args[$var]; }
 
@@ -92,9 +92,8 @@ class Rvy_Revision_Workflow_UI {
                     }
                 }
                 
-                if ( 'always' != $admin_notify ) {
+                if ( ( 'always' != $admin_notify ) && $selected_recipients ) {
                     // intersect default recipients with selected recipients
-                    $selected_recipients = ( ! empty($post_arr['prev_cc_user']) ) ? $post_arr['prev_cc_user'] : array();
                     $recipient_ids = array_intersect( $selected_recipients, $recipient_ids );
                 }
                 
@@ -109,7 +108,7 @@ class Rvy_Revision_Workflow_UI {
             }
 
             if ( $author_notify ) {
-                if ( ( 'always' == $author_notify ) || ( isset($post_arr['prev_cc_user']) && is_array($post_arr['prev_cc_user']) && in_array( $post_arr['post_author'], $post_arr['prev_cc_user'] ) ) ) {
+                if ( ( 'always' == $author_notify ) || ( $selected_recipients && in_array( $published_post->post_author, $selected_recipients ) ) ) {
                     $recipient_ids []= $published_post->post_author;
                 }
             }

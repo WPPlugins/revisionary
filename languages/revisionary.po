@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Revisionary\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2019-03-29 15:28-0500\n"
+"POT-Creation-Date: 2019-04-02 20:51-0500\n"
 "PO-Revision-Date: \n"
 "Last-Translator: Kevin Behrens <kevin@publishpress.com>\n"
 "Language-Team: PublishPress <help@publishpress.com>\n"
@@ -20,7 +20,7 @@ msgstr ""
 "X-Poedit-SearchPath-3: F:\\www\\wp50\\wp-content\\plugins\\revisionary\\lib\n"
 
 #: F:\www\wp50\wp-content\plugins\revisionary/front_rvy.php:158
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:255
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:270
 msgid "M j, Y @ g:i a"
 msgstr ""
 
@@ -87,53 +87,53 @@ msgstr ""
 msgid "Management Screen: "
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:138
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:137
 msgid "Sorry, an error occurred while attempting to save your revision."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:168
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:167
 msgid "Your modification was saved as a Scheduled Revision."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:173
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:197
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:172
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:196
 msgid "Preview it"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:175
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:199
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:174
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:198
 msgid "Go to Revisions Manager"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:177
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:176
 msgid "Go back to schedule another revision"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:186
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:185
 msgid "Your modification has been saved for editorial review."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:189
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:188
 msgid "If approved by an editor, it will be published on the date you specified."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:191
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:190
 msgid "It will be published when an editor approves it."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:203
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:202
 msgid "Go back to submit another revision"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:221
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:220
 msgid "Return to Edit Posts"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:224
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:223
 msgid "Return to Edit Pages"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:228
+#: F:\www\wp50\wp-content\plugins\revisionary/revision-workflow_rvy.php:227
 #, php-format
 msgid "Return to Edit %s"
 msgstr ""
@@ -152,15 +152,16 @@ msgstr ""
 msgid "Autosave disabled when editing a published post/page to create a pending revision."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revisionary_main.php:431
+#: F:\www\wp50\wp-content\plugins\revisionary/revisionary_main.php:412
+#: F:\www\wp50\wp-content\plugins\revisionary/revisionary_main.php:531
 msgid "Sorry, an error occurred while attempting to save your modification for editorial review!"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revisionary_main.php:442
+#: F:\www\wp50\wp-content\plugins\revisionary/revisionary_main.php:426
 msgid "Pending Revision Created"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/revisionary_main.php:560
+#: F:\www\wp50\wp-content\plugins\revisionary/revisionary_main.php:543
 msgid "Scheduled Revision Created"
 msgstr ""
 
@@ -185,6 +186,14 @@ msgstr ""
 msgid "Pending %1$s"
 msgstr ""
 
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin-init_rvy.php:109
+msgid "<strong>Welcome to Revisionary!</strong> To allow a user to submit revisions to your published posts and pages, set their role to \"Revisor\""
+msgstr ""
+
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin-init_rvy.php:121
+msgid "Dismiss"
+msgstr ""
+
 #: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_lib-mu_rvy.php:12
 msgid "Revisionary Network Settings"
 msgstr ""
@@ -201,101 +210,100 @@ msgstr ""
 msgid "Revisionary Defaults"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:127
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:134
 msgid "The revision was restored."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:130
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:137
 msgid "The revision was scheduled for publication."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:133
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:140
 msgid "The revision was published."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:199
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:214
 #, php-format
 msgid "Preview & Approve &#8220;%s&#8221;"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:199
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:214
 msgid "Approval"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:201
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:206
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:216
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:221
 #, php-format
 msgid "Preview &#8220;%s&#8221;"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:201
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:206
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:216
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:221
 msgid "Preview"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:258
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:273
 #, php-format
 msgid "Scheduled for: <b>%1$s</b>"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:260
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:275
 #, php-format
 msgid "Published on: <b>%1$s</b>"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:262
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:270
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:277
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:285
 msgid "Publish <b>immediately</b>"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:264
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:279
 #, php-format
 msgid "Schedule for: <b>%1$s</b>"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:266
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:281
 #, php-format
 msgid "Publish on: <b>%1$s</b>"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:277
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:292
 msgid "Edit"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:298
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:313
 msgid "Send to Approval Queue"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:318
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:333
 msgid "Settings"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:357
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/filters-admin-ui-item_rvy.php:61
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:372
 msgid "Current Time"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:358
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:373
 msgid "Publication History:"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:484
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:499
 msgid "Revisions"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:497
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:512
 msgid "Revisionary Settings"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:497
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:512
 msgid "Revisionary"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:613
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:628
 msgid "Delete"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:649
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/admin_rvy.php:664
 #, php-format
 msgid "%s (revision)"
 msgstr ""
@@ -327,11 +335,15 @@ msgid "unselect"
 msgstr ""
 
 #: F:\www\wp50\wp-content\plugins\revisionary/admin/filters-admin-ui-item_rvy.php:36
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/post-edit-block-ui_rvy.php:36
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/post-edit-block-ui_rvy.php:48
 msgid "Schedule Revision"
 msgstr ""
 
 #: F:\www\wp50\wp-content\plugins\revisionary/admin/filters-admin-ui-item_rvy.php:58
 #: F:\www\wp50\wp-content\plugins\revisionary/admin/filters-admin-ui-item_rvy.php:59
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/post-edit-block-ui_rvy.php:61
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/post-edit-block-ui_rvy.php:62
 msgid "Submit Revision"
 msgstr ""
 
@@ -340,6 +352,8 @@ msgid "Submit Scheduled Revision"
 msgstr ""
 
 #: F:\www\wp50\wp-content\plugins\revisionary/admin/filters-admin-ui-item_rvy.php:80
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:89
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revisions.php:591
 msgid "Pending Revisions"
 msgstr ""
 
@@ -348,6 +362,8 @@ msgid "Publishers to Notify of Your Revision"
 msgstr ""
 
 #: F:\www\wp50\wp-content\plugins\revisionary/admin/filters-admin-ui-item_rvy.php:93
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:90
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revisions.php:594
 msgid "Scheduled Revisions"
 msgstr ""
 
@@ -432,7 +448,7 @@ msgid "Revisionary Site Settings"
 msgstr ""
 
 #: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:171
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:515
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:518
 msgid "Update &raquo;"
 msgstr ""
 
@@ -464,73 +480,77 @@ msgstr ""
 msgid "Thanks for using the %1$sPublishPress%2$s family of professional publishing tools."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:270
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:249
+msgid "<strong>Getting Started:</strong> To allow a user to submit Revisions to your published posts and pages, set their role to \"Revisor\""
+msgstr ""
+
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:273
 msgid "If checked, users lacking site-wide publishing capabilities will also be checked for the edit_others_drafts capability"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:292
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:295
 msgid "If a currently published post or page is edited and a future date set, the change will not be applied until the selected date."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:296
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:299
 msgid "When a scheduled revision is published, also update the publish date."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:299
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:302
 msgid "Publish scheduled revisions asynchronously, via a secondary http request from the server.  This is usually best since it eliminates delay, but some servers may not support it."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:303
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:306
 msgid "Enable some users to submit a revision for an existing published post or page which they cannot otherwise edit.  Contributors can submit revisions to their own published content, and users who have the edit_others (but not edit_published) capability for the post type can submit revisions to other user's content.<br /><br />These Pending Revisions are listed alongside regular pending content, but link to a Revisions management form.  There the pending revision can be viewed, compared to other revisions, and approved or deleted by qualified editors.  If the submitter set a future publish date, approval schedules delayed publication of the revised content."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:312
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:315
 msgid "Show descriptive captions for Revisionary settings"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:329
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:383
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:332
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:386
 msgid "select recipients"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:338
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:356
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:341
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:359
 msgid "Never"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:338
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:356
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:341
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:359
 msgid "By default"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:338
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:356
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:341
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:359
 msgid "Always"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:400
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:403
 msgid "Note: \"by default\" means Pending Revision creators can customize email notification recipients before submitting.  Eligibile \"Publisher\" email recipients are members of the Pending Revision Monitors group who <strong>also</strong> have the ability to publish the revision.  If not explicitly defined, the Monitors group is all users with a primary WP role of Administrator or Editor."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:402
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:405
 #, php-format
 msgid "Note: \"by default\" means Pending Revision creators can customize email notification recipients before submitting.  For more flexibility in moderation and notification, install the %1$s Press Permit%2$s plugin."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:432
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:435
 #, php-format
 msgid "network-wide control of \"%s\""
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:437
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:440
 msgid "Specify which Revisionary Settings to control network-wide. Unselected settings are controlled separately on each site."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:519
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:522
 msgid "All settings in this form (including those on unselected tabs) will be reset to DEFAULTS.  Are you sure?"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:524
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/options.php:527
 msgid "Revert to Defaults"
 msgstr ""
 
@@ -542,68 +562,68 @@ msgstr ""
 msgid "Workflow&hellip;"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:171
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:204
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:150
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:183
 #, php-format
 msgid "[%s] Revision Approval Notice"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:172
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:151
 #, php-format
 msgid "A revision to your %1$s \"%2$s\" has been approved."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:175
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:154
 #, php-format
 msgid "The submitter was %1$s."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:179
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:209
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:158
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:188
 #, php-format
 msgid "It will be published on %s"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:182
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:212
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:161
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:191
 msgid "Preview it here: "
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:186
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:216
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:646
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:661
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:676
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:165
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:195
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:648
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:663
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:678
 msgid "View it online: "
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:205
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:184
 #, php-format
 msgid "The revision you submitted for the %1$s \"%2$s\" has been approved."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:642
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:654
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:644
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:656
 #, php-format
 msgid "[%s] Scheduled Revision Publication Notice"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:643
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:645
 #, php-format
 msgid "The scheduled revision you submitted for the %1$s \"%2$s\" has been published."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:655
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:657
 #, php-format
 msgid "A scheduled revision to your %1$s \"%2$s\" has been published."
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:668
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:670
 #, php-format
 msgid "[%s] Scheduled Revision Publication"
 msgstr ""
 
-#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:670
+#: F:\www\wp50\wp-content\plugins\revisionary/admin/revision-action_rvy.php:672
 #, php-format
 msgid "A scheduled revision to the %1$s \"%2$s\" has been published."
 msgstr ""

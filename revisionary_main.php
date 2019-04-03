@@ -368,7 +368,7 @@ class Revisionary
 				rvy_halt( __('Autosave disabled when editing a published post/page to create a pending revision.', 'revisionary' ) );
 			}
 		}
-
+		
 		$published_post = get_post( $post_arr['ID'] );
 
 		$object_type = isset($post_arr['post_type']) ? $post_arr['post_type'] : '';
@@ -412,14 +412,17 @@ class Revisionary
 			$msg = __('Sorry, an error occurred while attempting to save your modification for editorial review!', 'revisionary') . ' ';
 		}
 		
-		$this->do_notifications( 'pending', 'pending', $post_arr, compact( 'revision_id', 'published_post', 'object_type' ) );
-		
 		unset($this->impose_pending_rev[ $post_arr['ID'] ]);
 		
 		if ( $this->doing_rest ) {
 			// prevent alteration of published post, while allowing save operation to complete
 			$data = array_intersect_key( (array) $published_post, array_fill_keys( array( 'ID', 'post_name', 'post_status', 'post_parent', 'post_author' ), true ) );
 		} else {
+			$args = compact( 'revision_id', 'published_post', 'object_type' );
+			if ( ! empty( $_REQUEST['prev_cc_user'] ) ) {
+				$args['selected_recipients'] = $_REQUEST['prev_cc_user'];
+			}
+			$this->do_notifications( 'pending', 'pending', $post_arr, $args );
 			rvy_halt( $msg, __('Pending Revision Created', 'revisionary') );
 		}
 
