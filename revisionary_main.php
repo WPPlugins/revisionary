@@ -56,8 +56,8 @@ class Revisionary
 		}
 		
 		if ( rvy_get_option('scheduled_revisions') ) {
-			add_action('wp_insert_post_data', array(&$this, 'flt_create_scheduled_rev'), 3, 2 );  // other filters will have a chance to apply at actual publish time
-		
+			add_filter('wp_insert_post_data', array(&$this, 'flt_create_scheduled_rev'), 3, 2 );  // other filters will have a chance to apply at actual publish time
+
 			// users who have edit_published capability for post/page can create a scheduled revision by modifying post date to a future date (without setting "future" status explicitly)
 			add_filter( 'wp_insert_post_data', array(&$this, 'flt_insert_post_data'), 99, 2 );
 		}
@@ -373,6 +373,8 @@ class Revisionary
 
 		$object_type = isset($post_arr['post_type']) ? $post_arr['post_type'] : '';
 	
+		$post_arr = array_intersect_key( $post_arr, array_fill_keys( array( 'post_content', 'post_title', 'ID', 'post_date_gmt', 'post_date' ), true ) );
+
 		$post_arr['post_type'] = 'revision';
 		$post_arr['post_status'] = 'pending';
 		$post_arr['post_parent'] = $post_arr['ID'];  // side effect: don't need to filter page parent selection because parent is set to published revision
@@ -381,11 +383,13 @@ class Revisionary
 		$post_arr['ID'] = 0;
 		$post_arr['guid'] = '';
 
+		/*	// @todo: support term revisioning
 		if ( defined('RVY_CONTENT_ROLES') ) {
 			if ( isset($post_arr['post_category']) ) {	// todo: also filter other post taxonomies
 				$post_arr['post_category'] = $this->content_roles->filter_object_terms( $post_arr['post_category'], 'category' );
 			}
 		}
+		*/
 
 		global $current_user, $wpdb;
 		$post_arr['post_author'] = $current_user->ID;		// store current user as revision author (but will retain current post_author on restoration)
@@ -499,6 +503,8 @@ class Revisionary
 			
 			$object_type = isset($post_arr['post_type']) ? $post_arr['post_type'] : '';
 		
+			$post_arr = array_intersect_key( $post_arr, array_fill_keys( array( 'post_content', 'post_title', 'ID', 'post_date_gmt', 'post_date' ), true ) );
+
 			$post_arr['post_type'] = 'revision';
 			$post_arr['post_status'] = 'future';
 			$post_arr['post_parent'] = $post_arr['ID'];  // side effect: don't need to filter page parent selection because parent is set to published revision
@@ -507,11 +513,13 @@ class Revisionary
 			$post_arr['ID'] = 0;
 			$post_arr['guid'] = '';
 
+			/* // @todo: support term revisioning
 			if ( defined('RVY_CONTENT_ROLES') ) {
 				if ( isset($post_arr['post_category']) ) {	// todo: also filter other post taxonomies
 					$post_arr['post_category'] = $this->content_roles->filter_object_terms( $post_arr['post_category'], 'category' );
 				}
 			}
+			*/
 
 			global $current_user, $wpdb;
 			$post_arr['post_author'] = $current_user->ID;		// store current user as revision author (but will retain current post_author on restoration)

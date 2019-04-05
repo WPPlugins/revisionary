@@ -3,7 +3,7 @@ Contributors: publishpress, kevinB, stevejburge, andergmartins
 Tags: revision, access, permissions, cms, user, groups, members, admin, pages, posts, page, Post
 Requires at least: 4.1
 Tested up to: 5.1
-Stable Tag: 1.3.4
+Stable Tag: 1.3.5
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -46,6 +46,9 @@ Revisionary enables qualified users to submit changes to currently published pos
 11. Revisions Manager
 
 == Changelog ==
+
+= 1.3.5 - 3 Apr 2019 =
+* Fixed : With Classic Editor, Revision submission reset Page Template
 
 = 1.3.4 - 2 Apr 2019 =
 * Fixed : Pending Revision Notifications were not sent from Gutenberg editor if configured to send "by default" (selectable recipients)

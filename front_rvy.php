@@ -53,18 +53,24 @@ class RevisionaryFront {
 			if ( ! empty($wp_query->queried_object_id) )
 				$id = $wp_query->queried_object_id;
 		}
-	
-		if ( $revision = get_post( $id ) )
-			if ( $parent = get_post( $revision->post_parent ) )
+		
+		if ( empty($id) ) {
+			return;
+		}
+
+		if ( $revision = get_post( $id ) ) {
+			if ( $parent = get_post( $revision->post_parent ) ) {
 				if ( ( 'page' == $parent->post_type ) && ( $parent->post_name == $revision->post_name ) ) {
 					global $wp_query;
 					$wp_query->is_page = true;
 					$wp_query->is_single = false;
 
 					add_filter( 'page_template', array( &$this, 'flt_revision_page_template' ) );	// todo: pass parent ID so filter doesn't have to redetermine it
-				} else
+				} else {
 					add_filter( 'single_template', array( &$this, 'flt_revision_post_template' ) );	// todo: pass parent ID so filter doesn't have to redetermine it
-
+				}
+			}
+		}
 	}	
 	
 	function flt_revision_post_template( $single_template, $id = 0 ) {
