@@ -92,6 +92,8 @@ function rvy_detect_post_id() {
 		$post_id = $_GET['p'];
 	elseif ( ! empty( $_GET['id'] ) )
 		$post_id = $_GET['id'];
+	elseif ( ! empty( $_REQUEST['fl_builder_data'] ) && is_array( $_REQUEST['fl_builder_data'] ) && ! empty( $_REQUEST['fl_builder_data']['post_id'] ) )
+		$post_id = $_REQUEST['fl_builder_data']['post_id'];
 	else
 		$post_id = 0;
 	
@@ -128,7 +130,7 @@ function revisionary_publish_scheduled() {
 
 function rvy_init() {
 	global $wp_roles;
-
+	
 	if ( ! isset( $wp_roles->roles['revisor'] ) ) {
 		rvy_add_revisor_role();
 	}

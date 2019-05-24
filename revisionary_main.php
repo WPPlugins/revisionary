@@ -17,6 +17,7 @@ class Revisionary
 	var $content_roles;			// object ref - instance of RevisionaryContentRoles subclass, set by external plugin
 	var $doing_rest = false;
 	var $rest = '';				// object ref - Revisionary_REST
+	var $beaver_builder_entry;
 	var $impose_pending_rev = array();
 	
 	// minimal config retrieval to support pre-init usage by WP_Scoped_User before text domain is loaded
@@ -66,6 +67,8 @@ class Revisionary
 		
 		// REST logging
 		add_filter( 'rest_pre_dispatch', array( &$this, 'rest_pre_dispatch' ), 10, 3 );
+		
+		add_action( 'fl_builder_before_save_layout', array( &$this, 'beaver_builder_before_save_layout' ), 10, 4 );
 		
 		do_action( 'rvy_init' );
 	}
@@ -180,7 +183,7 @@ class Revisionary
 		
 		$script_name = $_SERVER['SCRIPT_NAME'];
 		
-		if ( ( defined( 'PRESSPERMIT_VERSION' ) || defined( 'PP_VERSION' ) || defined( 'PPC_VERSION' ) ) && ( strpos( $script_name, 'p-admin/post.php' ) || rvy_wp_api_request() ) ) {
+		if ( ( defined( 'PP_VERSION' ) || defined( 'PPC_VERSION' ) ) && ( strpos( $script_name, 'p-admin/post.php' ) || rvy_wp_api_request() ) ) {
 			$support_publish_cap = empty( $_REQUEST['publish'] ) && ! is_array($args[0]) && ( false !== strpos( $args[0], 'publish_' ) );  // TODO: support custom publish cap prefix without perf hit?
 		}
 		
@@ -194,7 +197,7 @@ class Revisionary
 				}
 			}
 		}
-		
+
 		// integer value indicates internally triggered on previous execution of this filter
 		if ( 1 === $this->skip_revision_allowance ) {
 			$this->skip_revision_allowance = false;
@@ -210,10 +213,6 @@ class Revisionary
 		else
 			$object_type = rvy_detect_post_type();
 			
-		if (!empty($_REQUEST['action']) && ('inline-save' == $_REQUEST['action']) && ('revision' != $post->post_type)) {
-			$this->skip_revision_allowance = true;
-		}
-
 		if ( rvy_get_option( 'revisor_lock_others_revisions' ) ) {
 			if ( $post ) {
 				// Revisors are enabled to edit other users' posts for revision, but cannot edit other users' revisions unless cap is explicitly set sitewide
@@ -238,11 +237,16 @@ class Revisionary
 		
 		if ( empty( $object_type_obj->cap ) )
 			return $wp_blogcaps;
-		
+
 		$cap = $object_type_obj->cap;
 		
 		$edit_published_cap = ( isset($cap->edit_published_posts) ) ? $cap->edit_published_posts : "edit_published_{$object_type}s";
 		$edit_private_cap = ( isset($cap->edit_private_posts) ) ? $cap->edit_private_posts : "edit_private_{$object_type}s";
+
+		// If a post has not been previously edited with Beaver Builder, we cannot safely filter it for pending revision submission.
+		if ( isset( $_REQUEST['fl_builder'] ) && empty( $this->beaver_builder_entry ) && ! get_site_transient( "_rvy_have_bb_data_{$post_id}" ) && ! get_post_meta( $post_id, '_fl_builder_data', true ) ) {
+			$this->skip_revision_allowance = true;
+		}
 
 		if ( ! $this->skip_revision_allowance ) {
 			// Allow Contributors / Revisors to edit published post/page, with change stored as a revision pending review
@@ -307,8 +311,8 @@ class Revisionary
 			$post_id = $_POST['post_ID'];
 		} else {
 			$post_id = rvy_detect_post_id();
-		} 
-		
+		}
+
 		if ( empty( $post_id ) ) {
 			return $status;
 		}
@@ -337,18 +341,31 @@ class Revisionary
 			$post_type = $_POST['post_type'];
 		} else {
 			$post_type = rvy_detect_post_type();
-		} 
-			
+		}
+
 		if ( ! empty( $post_type ) ) {
 			if ( $type_obj = get_post_type_object( $post_type ) ) {
-				if ( ! agp_user_can( $type_obj->cap->edit_post, $post_id, '', array( 'skip_revision_allowance' => true ) ) )
+				if ( ! agp_user_can( $type_obj->cap->edit_post, $post_id, '', array( 'skip_revision_allowance' => true ) ) ) {
 					$this->impose_pending_rev[$post_id] = true;
+				}
 			}
 		}
 		
 		return $status;
 	}
 	
+	function beaver_builder_before_save_layout( $post_id, $publish, $data, $settings ) {
+		if ( $publish ) {
+			if ( ! get_post_meta( $post_id, '_fl_builder_data', true ) ) {
+				// If published post has never been edited with Beaver Builder, we can't safely filter it
+				$this->beaver_builder_entry = false;
+			} else {
+				set_site_transient( "_rvy_have_bb_data_{$post_id}", true );
+				$this->beaver_builder_entry = array( 'data' => $data, 'data_settings' => $settings );
+			}
+		}
+	}
+
 	function flt_impose_pending_rev( $data, $post_arr ) {
 		if ( isset($_POST['wp-preview']) && ( 'dopreview' == $_POST['wp-preview'] ) )
 			return $data;
@@ -356,8 +373,8 @@ class Revisionary
 		if ( empty( $post_arr['ID'] ) || empty($this->impose_pending_rev[ $post_arr['ID'] ]) ) {
 			return $data;
 		}
-		
-		if ( $this->isBlockEditorActive() && ! $this->doing_rest ) {
+
+		if ( $this->isBlockEditorActive() && ! $this->doing_rest && empty($this->beaver_builder_entry) ) {
 			return $data;
 		}
 
@@ -415,6 +432,42 @@ class Revisionary
 			$post_arr['post_date'] = date( 'Y-m-d H:i:00', strtotime( $post_arr['post_date'] ) );
 		}
 		
+		// Deals with Beaver Builder calling wp_insert_post() on transition from wp-admin editor to front end editor.
+		if ( ! empty( $_REQUEST['fl-builder-redirect'] ) && did_action('admin_menu') ) {
+			// Skip pending revision creation if no changes were made prior to transition to front end editor.
+			$changes = false;
+			
+			foreach( array( 'post_content', 'post_title' ) as $property ) {
+				if ( $post_arr[$property] != $published_post->$property ) {
+					$changes = true;
+					break;
+				}
+			}
+		
+			// If changes were made prior to transition to front end, allow them to be saved as a separate pending revision.
+			// However, these changes will not be carried over to the Beaver front end editor for further immediate editing. 
+			if ( ! $changes ) {
+				return $data;
+			}
+		}
+
+		if ( ! empty( $this->beaver_builder_entry ) ) {
+			// If this is a Beaver Builder post update, transfer new published post data and settings, restore original to published post
+			$bb_data = get_post_meta( $published_post->ID, '_fl_builder_data', true );
+			$bb_data_settings = get_post_meta( $published_post->ID, '_fl_builder_data_settings', true );
+			
+			if ( ! empty( $this->beaver_builder_entry['data'] ) ) {
+				update_post_meta( $published_post->ID, '_fl_builder_data', $this->beaver_builder_entry['data'] );
+			}
+
+			if ( ! empty( $this->beaver_builder_entry['data_settings'] ) ) {
+				update_post_meta( $published_post->ID, '_fl_builder_data_settings', $this->beaver_builder_entry['data_settings'] );
+			}
+		} elseif ( false === $this->beaver_builder_entry ) {
+			// If published post has never been edited with Beaver Builder, we can't safely filter it
+			return $data;
+		}
+
 		if ( $revision_id = wp_insert_post($post_arr) ) {
 			$wpdb->query("UPDATE $wpdb->posts SET post_status = 'pending', post_parent = '$published_post->ID' $date_clause WHERE ID = '$revision_id'");
 			
@@ -426,16 +479,29 @@ class Revisionary
 		
 		unset($this->impose_pending_rev[ $post_arr['ID'] ]);
 		
-		if ( $this->doing_rest ) {
+		if ( $this->doing_rest || ! empty( $this->beaver_builder_entry ) ) {
 			// prevent alteration of published post, while allowing save operation to complete
 			$data = array_intersect_key( (array) $published_post, array_fill_keys( array( 'ID', 'post_type', 'post_name', 'post_status', 'post_parent', 'post_author' ), true ) );
-		} else {
-			$args = compact( 'revision_id', 'published_post', 'object_type' );
-			if ( ! empty( $_REQUEST['prev_cc_user'] ) ) {
-				$args['selected_recipients'] = $_REQUEST['prev_cc_user'];
+		}
+
+		if ( ! $this->doing_rest ) {
+			if ( empty( $_REQUEST['fl-builder-redirect'] ) ) {
+				$args = compact( 'revision_id', 'published_post', 'object_type' );
+				if ( ! empty( $_REQUEST['prev_cc_user'] ) ) {
+					$args['selected_recipients'] = $_REQUEST['prev_cc_user'];
+				}
+				$this->do_notifications( 'pending', 'pending', $post_arr, $args );
+
+				if ( false !== strpos( $_SERVER['REQUEST_URI'], 'post.php' ) ) {
+					rvy_halt( $msg, __('Pending Revision Created', 'revisionary') );
+				}
 			}
-			$this->do_notifications( 'pending', 'pending', $post_arr, $args );
-			rvy_halt( $msg, __('Pending Revision Created', 'revisionary') );
+		}
+
+		if ( ! empty( $bb_data ) && ! $this->doing_rest ) {
+			// If this is a Beaver Builder post update, store edited data, settings to revision
+			update_post_meta( $revision_id, '_fl_builder_data', $bb_data );
+			update_post_meta( $revision_id, '_fl_builder_data_settings', $bb_data_settings );
 		}
 
 		return $data;
