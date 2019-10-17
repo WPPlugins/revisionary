@@ -4,7 +4,7 @@ Tags: revision, access, permissions, cms, user, groups, members, admin, pages, p
 Requires at least: 4.9.7
 Tested up to: 5.2.4
 Requires PHP: 5.6.20
-Stable Tag: 2.0.5
+Stable Tag: 2.0.6
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -59,6 +59,10 @@ For more details about both the free and pro version, see our <a href="https://p
 12. Scheduled Revisions in Publishing Soon list
 
 == Changelog ==
+
+= 2.0.6 - 17 Oct 2019 =
+* Fixed : Featured Image and Page Template revisions were not applied (but did work in PublishPress Revisions Pro)
+* Fixed : Publishing a revision imported from Revisionary 1.x caused tags and categories to be stripped out
 
 = 2.0.5 - 16 Oct 2019 =
 * Fixed : Import script for Revisionary 1.x revisions did not run on plugin activation 
