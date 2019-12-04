@@ -136,7 +136,7 @@ class RevisionaryFront {
 						}
 					}
 
-					_rvy_set_ma_post_authors($revision_id, $published_authors);
+					rvy_set_ma_post_authors($revision_id, $published_authors);
 				}
 			}
 
@@ -259,7 +259,7 @@ class RevisionaryFront {
 					add_action('wp_enqueue_scripts', [$this, 'rvyEnqueuePreviewJS']);
 
 					if (!defined('REVISIONARY_PREVIEW_BAR_RELATIVE')) {
-					add_action('wp_print_footer_scripts', [$this, 'rvyPreviewJS'], 50);
+						add_action('wp_print_footer_scripts', [$this, 'rvyPreviewJS'], 50);
 					}
 
 					$html = '<div class="rvy_view_revision rvy_view_' . $class . '">' .

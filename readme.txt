@@ -4,7 +4,7 @@ Tags: revision, access, permissions, cms, user, groups, members, admin, pages, p
 Requires at least: 4.9.7
 Tested up to: 5.3
 Requires PHP: 5.6.20
-Stable Tag: 2.1
+Stable Tag: 2.1.1
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -61,6 +61,9 @@ For more details about both the free and pro version, see our <a href="https://p
 12. Scheduled Revisions in Publishing Soon list
 
 == Changelog ==
+
+= 2.1.1 - 26 Nov 2019 =
+* Compat : Multiple Authors - Fatal error on revision creation (since 2.1)
 
 = 2.1 - 26 Nov 2019 =
 * Feature : Bulk Approval / Publishing in Revision Queue
