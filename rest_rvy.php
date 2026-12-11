@@ -1,5 +1,5 @@
 <?php
-if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
+defined('ABSPATH') || exit; // Exit if accessed directly
 
 class Revisionary_REST {
 	var $request = '';
@@ -21,7 +21,7 @@ class Revisionary_REST {
 			
 			if ( $type_obj = get_post_type_object( $post_type ) ) {
 				if ( $orig_cap == $type_obj->cap->read_post ) {
-					$orig_cap = $type_obj->cap->edit_post;
+					$orig_cap = 'edit_post';
 				}
 			}
 		}
@@ -34,7 +34,7 @@ class Revisionary_REST {
 		$path   = $request->get_route();
 		
 		foreach ( $rest_server->get_routes() as $route => $handlers ) {
-			if ( ! $match = preg_match( '@^' . $route . '$@i', $path, $args ) )
+			if ( ! $match = @preg_match( '@^' . $route . '$@i', $path, $args ) )
 				continue;
 
 			foreach ( $handlers as $handler ) {
@@ -42,29 +42,29 @@ class Revisionary_REST {
 
 					$this->endpoint_class = get_class( $handler['callback'][0] );
 					
-					if ( ! in_array( $this->endpoint_class, array( 'WP_REST_Posts_Controller' ) ) ) {
+					$compatible_endpoints = apply_filters(
+						'revisionary_rest_post_endpoints', 
+						['WP_REST_Posts_Controller', 'LD_REST_Posts_Gutenberg_Controller']
+					);
+
+					if (!in_array($this->endpoint_class, $compatible_endpoints, true)) {
 						continue;
 					}
 
 					$this->request = $request;
 
-					$this->is_view_method = in_array( $this->method, array( WP_REST_Server::READABLE, 'GET' ) );
+					$this->is_view_method = in_array( $this->method, array( WP_REST_Server::READABLE, 'GET' ), true );
 
-					switch( $this->endpoint_class ) {
-						case 'WP_REST_Posts_Controller':
-							$post_id = $this->get_id_element( $path );
+					$post_id = self::get_id_element( $path );
 								
-							if ( ! is_numeric( $post_id ) ) break;
-							
-							// back post type out of path because controller object does not expose it
-							$type_base = $this->get_path_element( $path );
-							
-							$this->post_type = $this->get_type_from_rest_base( $type_base );
-							$this->post_id = $post_id;
-							$this->is_posts_request = true;
-
-							break;
-					} // end switch
+					if (is_numeric($post_id)) {
+						// back post type out of path because controller object does not expose it
+						$type_base = $this->get_path_element( $path );
+						
+						$this->post_type = $this->get_type_from_rest_base( $type_base );
+						$this->post_id = $post_id;
+						$this->is_posts_request = true;
+					}
 				}
 			}
 		}
@@ -72,7 +72,7 @@ class Revisionary_REST {
 		return $rest_response;
 	}  // end function pre_dispatch
 
-	function get_id_element( $path, $position_from_right = 0 ) {
+	public static function get_id_element( $path, $position_from_right = 0 ) {
 		$arr_path = explode( '/', $path );
 		
 		$count = -1;

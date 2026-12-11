@@ -1,112 +1,60 @@
 <?php
-if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
-	die();
+defined('ABSPATH') || exit;
 
-class RevisionaryAdminFiltersItemUI {
-
-	var $meta_box_ids = array();
-	var $pending_revisions = array();
-	var $future_revisions = array();
+/*
+ * Post Edit UI: main post (not revision) editor filters which apply for both Gutenberg and Classic Editor
+ */
+class RevisionaryPostEditorMetaboxes {
+	private $pending_revisions = array();
+	private $future_revisions = array();
 	
-	// note: in current implementations, this must be instatiated on admin_head action
 	function __construct () {
-		$this->add_js();
-		$this->add_meta_boxes();
-		$this->act_tweak_metaboxes();
-	}
-	
-	function add_js() {
-		global $post, $revisionary;
+		add_action('admin_head', [$this, 'actAdminBarPreventPostClobber'], 5);
+		add_action('admin_head', [$this, 'add_meta_boxes']);
+		add_action('admin_head', [$this, 'act_tweak_metaboxes'], 11);
 
-		if ( ! $revisionary->isBlockEditorActive() ) {
-			if ( ! empty($post->post_type) )
-				$object_type = $post->post_type;
-			else
-				$object_type = awp_post_type_from_uri();
-
-			$object_id = rvy_detect_post_id();
-			
-			if ( $type_obj = get_post_type_object( $object_type ) ) {
-				if ( ! $object_id || agp_user_can( $type_obj->cap->edit_post, $object_id, '', array( 'skip_revision_allowance' => true ) ) ) {
-					// for logged user who can fully edit a published post, clarify the meaning of setting future publish date
-					?>
-					<script type="text/javascript">
-					/* <![CDATA[ */
-					jQuery(document).ready( function($) {
-						postL10n.schedule = "<?php _e('Schedule Revision', 'revisionary' )?>";
-					});
-					/* ]]> */
-					</script>
-					<?php
-					
-					return;
-				}
-			}
-		}
-
-		wp_deregister_script( 'autosave' );
-		wp_dequeue_script( 'autosave' );
-
-?>
-
-<?php
-global $revisionary;
-if ( ! $revisionary->isBlockEditorActive() ) :?>
-	
-<script type="text/javascript">
-/* <![CDATA[ */
-jQuery(document).ready( function($) {
-	$('#publish').val("<?php _e('Submit Revision', 'revisionary' )?>");
-	postL10n.update = "<?php _e('Submit Revision', 'revisionary' )?>";
-	postL10n.schedule = "<?php _e('Submit Scheduled Revision', 'revisionary' )?>";
-	var rvyNowCaption = "<?php _e( 'Current Time', 'revisionary' );?>";
-	$('#publishing-action #publish').show();
-});
-/* ]]> */
-</script>
-
-<?php endif;?>
-
-	<?php
-	$type_obj = get_post_type_object($post->post_type);
-	//$can_publish = $type_obj && agp_user_can($type_obj->cap->edit_post, rvy_post_id($post->ID), '', array('skip_revision_allowance' => true));
-	
-	// Use simpler criteria due to early execution of revisions.php access check in revisionary_main.php
-	$can_publish = $type_obj && (
-		isset($type_obj->cap->edit_published_posts)
-		&& !empty($current_user->allcaps[$type_obj->cap->edit_published_posts]) 
-		&& (($current_user->ID == $parent_post->ID) || !empty($current_user->allcaps[$type_obj->cap->edit_published_posts]))
-	);
-
-	if (!$can_publish):?>
-	<style>
-	div.num-revisions, div.misc-pub-revisions {display:none;}
-	</style>
-	<?php endif;?>
-<?php
+		add_filter('presspermit_disable_exception_ui', [$this, 'fltDisableExceptionUI'], 10, 4);
 	}
 	
 	function add_meta_boxes() {
+		global $wp_version;
+
+		if (\PublishPress\Revisions\Utils::isBlockEditorActive()) {
+			return;
+		}
+
 		$object_type = rvy_detect_post_type();
 		
-		if ( rvy_get_option( 'pending_revisions' ) ) {
+		if ( rvy_get_option( 'pending_revisions' ) && (rvy_get_option('enable_classic_metaboxes') || !version_compare($wp_version, '7.0', '>=')) ) {
 			require_once( dirname(__FILE__).'/revision-ui_rvy.php' );
 			
-			add_meta_box( 'pending_revisions', __( 'Pending Revisions', 'revisionary'), 'rvy_metabox_revisions_pending', $object_type );
-			
-			$admin_notify = (string) rvy_get_option( 'pending_rev_notify_admin' );
-			$author_notify = (string) rvy_get_option( 'pending_rev_notify_author' );
-			
-			if ( ( '1' === $admin_notify ) || ( '1' === $author_notify ) ) {
-				add_meta_box( 'pending_revision_notify', __( 'Publishers to Notify of Your Revision', 'revisionary'), 'rvy_metabox_notification_list', $object_type );
-			}
+			add_meta_box( 'pending_revisions', pp_revisions_status_label('pending-revision', 'plural'), [$this, 'rvy_metabox_revisions_pending'], $object_type, 'advanced', 'high' );
 		}
-			
-		if ( rvy_get_option( 'scheduled_revisions' ) ) {
+		
+		if ( rvy_get_option( 'scheduled_revisions' ) && (rvy_get_option('enable_classic_metaboxes') || !version_compare($wp_version, '7.0', '>=')) ) {
 			require_once( dirname(__FILE__).'/revision-ui_rvy.php' );
 
-			add_meta_box( 'future_revisions', __( 'Scheduled Revisions', 'revisionary'), 'rvy_metabox_revisions_future', $object_type );
+			add_meta_box( 'future_revisions', pp_revisions_status_label('future-revision', 'plural'), [$this, 'rvy_metabox_revisions_future'], $object_type );
 		}
+	}
+
+	function rvy_metabox_revisions( $status ) {
+		$property_name = $status . '_revisions';
+		if ( ! empty( $this->$property_name ) ) {
+			echo esc_html($this->$property_name);
+		
+		} elseif ( ! empty( $_GET['post'] ) ) {									//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$args = array( 'format' => 'list', 'parent' => false );
+			rvy_list_post_revisions( (int) $_GET['post'], $status, $args );		//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		}
+	}
+	
+	function rvy_metabox_revisions_pending() {
+		self::rvy_metabox_revisions( 'pending-revision' );
+	}
+	
+	function rvy_metabox_revisions_future() {
+		self::rvy_metabox_revisions( 'future-revision' );
 	}
 	
 	function act_tweak_metaboxes() {
@@ -116,14 +64,16 @@ jQuery(document).ready( function($) {
 			return;
 
 		$been_here = true;
+
+		if (\PublishPress\Revisions\Utils::isBlockEditorActive()) {
+			return;
+		}
 		
 		global $wp_meta_boxes;
 		
 		if ( empty($wp_meta_boxes) )
 			return;
 		
-		$src_name = 'post';
-
 		$object_type = awp_post_type_from_uri();
 		
 		if ( empty($wp_meta_boxes[$object_type]) )
@@ -144,17 +94,34 @@ jQuery(document).ready( function($) {
 					} elseif ( 'future_revisions' == $box_id ) {
 						if ( ! $object_id || ! $this->future_revisions = rvy_list_post_revisions( $object_id, 'future-revision', array( 'format' => 'list', 'parent' => false, 'echo' => false ) ) )
 							unset( $wp_meta_boxes[$object_type][$context][$priority][$box_id] );
-							
-					// Remove Revision Notification List metabox if this user is NOT submitting a pending revision
-					} elseif ( 'pending_revision_notify' == $box_id ) {
-						if ( $type_obj = get_post_type_object( $object_type ) ) {
-							if ( ! $object_id || ! rvy_get_option('pending_rev_notify_admin') || agp_user_can( $type_obj->cap->edit_post, $object_id, '', array( 'skip_revision_allowance' => true ) ) )
-								unset( $wp_meta_boxes[$object_type][$context][$priority][$box_id] );
-						}
 					}
 				}
 			}
 		}		
 	}
+
+	public function fltDisableExceptionUI($disable, $src_name, $post_id, $post_type = '') {
+		if (!$post_id) {
+			// Permissions version < 3.1.4 always passes zero value $post_id
+			$post_id = rvy_detect_post_id();
+		}
+
+		if ($post_id && rvy_in_revision_workflow($post_id)) {
+			return true;
+		}
+
+		return $disable;
+	}
+
+	function actAdminBarPreventPostClobber() {
+        global $post;
+
+        // prevent PHP Notice from Multiple Authors code:
+        // Notice: Trying to get property of non-object in F:\www\wp50\wp-content\plugins\publishpress-multiple-authors\core\Classes\Utils.php on line 309
+        // @todo: address within MA
+        if (defined('PUBLISHPRESS_MULTIPLE_AUTHORS_VERSION') && !empty($_REQUEST['post'])) {	//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$post = get_post((int) $_REQUEST['post']);											//phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited, WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
+        }
+    }
 
 } // end class

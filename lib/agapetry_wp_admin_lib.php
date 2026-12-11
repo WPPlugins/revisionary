@@ -1,6 +1,5 @@
 <?php
-if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
-	die();
+defined('ABSPATH') || exit;
 
 // Decipher the ever-changing meta/advanced action names into a version-insensitive question:
 // "Has metabox drawing been initiated?"

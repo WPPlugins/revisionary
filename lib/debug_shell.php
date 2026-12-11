@@ -1,6 +1,5 @@
 <?php // avoid bombing out if the actual debug file is not loaded
-if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
-	die();
+defined('ABSPATH') || exit;
 
 if ( ! function_exists('d_echo') ) {
 function d_echo($str) {
@@ -32,8 +31,8 @@ function rvy_log_mem_usage( $label, $display_total = true ) {
 }
 }
 
-if ( ! function_exists('dump') ) {
-function dump(&$var, $info = FALSE, $display_objects = true) { 
+if ( ! function_exists('dump') && !defined('REVISIONARY_NO_DUMP_FUNCTION') ) {
+function dump(&$var, $info = FALSE, $display_objects = true) { 		// phpcs:ignore PublishPressStandards.Debug.DisallowDebugFunctions.FoundDumpFunction
 	return; 
 }
 }

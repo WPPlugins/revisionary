@@ -1,23 +1,108 @@
 <?php
-if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
-	die( 'This page cannot be called directly.' );
+defined('ABSPATH') || exit;
+
+require_once __DIR__ . '/scheduled-publication-mode_rvy.php';
 
 add_action( '_wp_put_post_revision', 'rvy_review_revision' );
 
 /**
  * @package     PublishPress\Revisions\RevisionaryAction
  * @author      PublishPress <help@publishpress.com>
- * @copyright   Copyright (c) 2019 PublishPress. All rights reserved.
+ * @copyright   Copyright (c) 2026 PublishPress. All rights reserved.
  * @license     GPLv2 or later
  * @since       1.0.0
  */
 function rvy_revision_diff() {
 }
 
-// schedules publication of a revision ( or publishes if requested publish date has already passed )
-function rvy_revision_approve($revision_id = 0) {
-	require_once( ABSPATH . 'wp-admin/admin.php');
-	
+function rvy_post_copy($post_id = 0, $args = []) {
+	if (!$post_id) {
+		if (isset($_REQUEST['post'])) {									//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$post_id = (int) $_REQUEST['post'];							//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		} else {
+			return;
+		}
+	}
+
+    if (!rvy_can_access_copy_source($post_id)) { return 0; }
+
+	if (rvy_in_revision_workflow($post_id) || !empty($args['force']) || current_user_can('duplicate_post', $post_id)) {
+		require_once( dirname(REVISIONARY_FILE).'/revision-creation_rvy.php' );
+		$rvy_creation = new PublishPress\Revisions\RevisionCreation();
+
+		$post_status = 'draft';
+		$revision_id = $rvy_creation->copyPost($post_id, $post_status, $args);
+	} else {
+		$revision_id = 0;
+	}
+
+	return $revision_id;
+}
+
+function rvy_revision_create($post_id = 0, $args = []) {
+	if (!$post_id) {
+		if (isset($_REQUEST['post'])) {									//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$post_id = (int) $_REQUEST['post'];							//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		} else {
+			return;
+		}
+	}
+
+    if (!rvy_can_access_copy_source($post_id, true)) { return 0; }
+
+	if (!rvy_post_revision_supported($post_id)) {
+		return;
+	}
+
+	$main_post_id = rvy_in_revision_workflow($post_id) ? rvy_post_id($post_id) : $post_id;
+
+	if (!empty($args['force']) || current_user_can('copy_post', $main_post_id)) {
+		require_once( dirname(REVISIONARY_FILE).'/revision-creation_rvy.php' );
+		$rvy_creation = new PublishPress\Revisions\RevisionCreation();
+
+		if (rvy_get_option('auto_submit_revisions') && current_user_can('edit_post', $main_post_id)) {
+			$auto_submit = true;
+		
+		} elseif (rvy_get_option('auto_submit_revisions_any_user')) {
+			if (!rvy_get_option("revise_posts_capability") || rvy_is_full_editor($main_post_id)) { // bypass capability check for those with full editing caps on main post
+				$auto_submit = true;
+			} else {
+				if ($_post = get_post($main_post_id)) {
+					if ($type_obj = get_post_type_object($_post->post_type)) {
+						$base_prop = (rvy_is_post_author($main_post_id)) ? 'edit_posts' : 'edit_others_posts';
+						$submit_cap_name = str_replace('edit_', 'revise_', $type_obj->cap->$base_prop);
+						$auto_submit = current_user_can($submit_cap_name);
+					}
+				}
+			}
+		}
+
+        $args['reuse_unsubmitted'] = true;
+
+		$revision_status = !empty($auto_submit) ? 'pending-revision' : 'draft-revision';
+		$revision_id = $rvy_creation->createRevision($post_id, $revision_status, $args);
+	} else {
+		$revision_id = 0;
+	}
+
+	return $revision_id;
+}
+
+// Submits a revision (moving it to pending-revision status)
+function rvy_revision_submit($revision_id = 0, $statuses_workflow = false) {
+	global $wpdb, $revisionary, $current_user;
+
+	// PublishPress Authors: Don't alter revision author
+	remove_action(
+		'save_post',
+		[
+			'MultipleAuthors\\Classes\\Post_Editor',
+			'action_save_post_set_initial_author',
+		],
+		10,
+		3
+	);
+
 	if (!$revision_id) {
 		$batch_process = false;
 
@@ -25,7 +110,267 @@ function rvy_revision_approve($revision_id = 0) {
 			return;
 		}
 
-		$revision_id = $_GET['revision'];
+		$revision_id = (int) $_GET['revision'];
+	} else {
+		$batch_process = true;
+	}
+
+	$redirect = '';
+
+	if (!$revision = get_post($revision_id)) {
+		return false;
+	}
+
+	$revision_before = (object) (array) $revision;
+
+	$old_revision_status = $revision->post_mime_type;
+
+	if (!in_array($revision->post_status, array_merge(['draft', 'pending'], rvy_revision_statuses()), true)) {
+		return false;
+	}
+
+	if (!is_content_administrator_rvy() && !current_user_can('set_revision_pending-revision', $revision_id)
+        && !($statuses_workflow && $batch_process && current_user_can('edit_post', $revision_id)
+            && current_user_can('pp_moderate_any'))) {
+		return false;
+	}
+
+	if (!$published_id = rvy_post_id($revision_id)) {
+		return false;
+	}
+
+	if (!$post = get_post($published_id)) {
+		return false;
+	}
+
+	if (!$batch_process) {
+		check_admin_referer( "submit-post_$post->ID|$revision->ID" );
+	}
+
+	$status_obj = get_post_status_object( $revision->post_mime_type );
+
+	// safeguard: make sure this hasn't already been published
+	if ( empty($status_obj->public) && empty($status_obj->private) ) {
+		if ((!empty($_REQUEST['editor']) || !empty($_REQUEST['rvy_ajax_value'])) && !defined('REVISIONARY_IGNORE_AUTOSAVE')) {
+			if (!\PublishPress\Revisions\Utils::isBlockEditorActive()) {
+				if ($autosave_post = \PublishPress\Revisions\Utils::get_post_autosave($revision_id, $current_user->ID)) {
+					if (strtotime($autosave_post->post_modified_gmt) > strtotime($revision->post_modified_gmt)) {
+						$set_post_properties = [       
+							'post_content',
+							'post_content_filtered',
+							'post_title',
+							'post_excerpt',
+						];
+						
+						$update_data = [];
+	
+						foreach($set_post_properties as $prop) {
+							if (!empty($autosave_post) && !empty($autosave_post->$prop)) {
+								$update_data[$prop] = $autosave_post->$prop;
+							}
+						}
+	
+						if ($update_data) {
+							// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+							$wpdb->update($wpdb->posts, $update_data, ['ID' => $revision_id]);
+						}
+	
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+						$wpdb->delete($wpdb->posts, ['ID' => (int) $autosave_post->ID]);
+					}
+				}
+			}
+		}
+	
+		clean_post_cache($post->ID);
+
+		$post_mime_type = 'pending-revision';
+		$status = (rvy_get_option('permissions_compat_mode')) ? $post_mime_type : 'pending';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update($wpdb->posts, ['post_status' => $status, 'post_mime_type' => $post_mime_type], ['ID' => $revision_id]);
+
+		$revision->post_status = $status;
+		$revision->post_mime_type = $post_mime_type;
+
+		if (defined('REVISIONARY_LIMIT_IGNORE_UNSUBMITTED')) {
+			rvy_update_post_meta($published_id, '_rvy_has_revisions', true);
+		}
+
+		clean_post_cache($revision_id);
+
+		require_once( dirname(REVISIONARY_FILE).'/revision-workflow_rvy.php' );
+		$rvy_workflow_ui = new Rvy_Revision_Workflow_UI();
+
+		$args = ['revision_id' => $revision->ID, 'published_post' => $post, 'object_type' => $post->post_type];
+		$rvy_workflow_ui->do_notifications('pending-revision', 'pending-revision', (array) $post, $args );
+	} else {
+		$approval_error = true;
+	}
+
+	if ( !empty($_REQUEST['rvy_redirect']) && 'edit' == $_REQUEST['rvy_redirect'] ) {
+		$last_arg = array( 'revision_action' => 1, 'published_post' => $revision->ID );
+		$redirect = add_query_arg( $last_arg, "post.php?post=$revision_id&action=edit" );
+	} else {
+		$redirect = rvy_preview_url($revision, ['post_type' => $post->post_type]) ?: rvy_compare_url($revision);
+	}
+
+	if (!$batch_process) {	
+		if ( ! $redirect ) {
+			if ( ! empty($post) && is_object($post) && ( 'post' != $post->post_type ) ) {
+				$redirect = "edit.php?post_type={$post->post_type}";
+			} else
+				$redirect = 'edit.php';
+		}
+	}
+
+	if (empty($approval_error)) {
+		$published_id = rvy_post_id($revision_id);
+		do_action( 'revision_submitted', $published_id, $revision_id, $old_revision_status );
+
+		if (!empty($revision) && !empty($revision_before)) {
+			do_action( 'revisionary_submitted', $published_id, $revision, $revision_before );
+		}
+	}
+
+	if (!$batch_process) {
+		wp_safe_redirect( $redirect );
+		exit;
+	}
+
+	if (empty($approval_error)) {
+		return true;
+	}
+}
+
+// Unsubmits a revision (moving it back to draft-revision status)
+function rvy_revision_decline($revision_id = 0) {
+	global $wpdb, $revisionary;
+
+	if (!$revision_id) {
+		$batch_process = false;
+
+		if (empty($_GET['revision'])) {
+			return;
+		}
+
+		$revision_id = (int) $_GET['revision'];
+	} else {
+		$batch_process = true;
+	}
+
+	$redirect = '';
+
+	if (!$revision = get_post($revision_id)) {
+		return false;
+	}
+
+	if (!in_array($revision->post_status, array_merge(['draft', 'pending'], rvy_revision_statuses()), true)) {
+		return false;
+	}
+
+	if (!is_content_administrator_rvy() && !current_user_can('set_revision_pending-revision', $revision_id)) {
+		return false;
+	}
+
+	if (!$published_id = rvy_post_id($revision_id)) {
+		return false;
+	}
+
+	if (!$post = get_post($published_id)) {
+		return false;
+	}
+	
+	if (!is_content_administrator_rvy() && !current_user_can('approve_revision', $revision_id)
+	&& (!defined('REVISIONARY_LEGACY_APPROVE_PERMISSIONS') || !current_user_can('edit_post', rvy_post_id($revision_id)))
+	) {
+		return false;
+	}
+
+	if (!$batch_process) {
+		check_admin_referer( "decline-revision_{$revision_id}" );
+	}
+
+	$revision_before = (object) (array) $revision;
+
+	$status_obj = get_post_status_object( $revision->post_mime_type );
+
+	$post_mime_type = apply_filters('revisionary_revision_decline_status', 'draft-revision', $revision_id);
+
+	$status = apply_filters('revisionary_post_revision_status', 'draft', $post_mime_type, $revision_id);
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$wpdb->update(
+		$wpdb->posts, 
+		[
+			'post_status' => $status, 
+			'post_mime_type' => $post_mime_type
+		], 
+		['ID' => $revision_id]
+	);
+
+	$revision->post_status = $status;
+	$revision->post_mime_type = $post_mime_type;
+
+	clean_post_cache($revision_id);
+
+	// @todo: notifications for revision decline
+
+	// phpcs:ignore Squiz.PHP.CommentedOutCode.Found
+	/*
+	require_once( dirname(REVISIONARY_FILE).'/revision-workflow_rvy.php' );
+	$rvy_workflow_ui = new Rvy_Revision_Workflow_UI();
+
+	$args = ['revision_id' => $revision->ID, 'published_post' => $post, 'object_type' => $post->post_type];
+	$rvy_workflow_ui->do_notifications('pending-revision', 'pending-revision', (array) $post, $args );
+	*/
+
+	if ( !empty($_REQUEST['rvy_redirect']) && 'edit' == $_REQUEST['rvy_redirect'] ) {
+		$last_arg = array( 'revision_action' => 1, 'published_post' => $revision->ID );
+		$redirect = add_query_arg( $last_arg, "post.php?post=$revision_id&action=edit" );
+	} else {
+		$redirect = rvy_preview_url($revision, ['post_type' => $post->post_type]) ?: rvy_compare_url($revision);
+	}
+
+
+	if (!$batch_process) {	
+		if ( ! $redirect ) {
+			if ( ! empty($post) && is_object($post) && ( 'post' != $post->post_type ) ) {
+				$redirect = "edit.php?post_type={$post->post_type}";
+			} else
+				$redirect = 'edit.php';
+		}
+	}
+
+	clean_post_cache($revision->ID);
+
+	if (empty($decline_error)) {
+		do_action( 'revision_declined', $published_id, $revision->ID );
+		do_action( 'revisionary_declined', $published_id, $revision, $revision_before );
+	}
+
+	if (!$batch_process) {
+		wp_safe_redirect( $redirect );
+		exit;
+	}
+
+	if (empty($decline_error)) {
+		return true;
+	}
+}
+
+// schedules publication of a revision ( or publishes if requested publish date has already passed )
+function rvy_revision_approve($revision_id = 0, $args = []) {
+	global $current_user, $wpdb;
+
+	if (!$revision_id) {
+		$batch_process = false;
+
+		if (empty($_GET['revision'])) {
+			return;
+		}
+
+		$revision_id = (int) $_GET['revision'];
 	} else {
 		$batch_process = true;
 	}
@@ -34,44 +379,101 @@ function rvy_revision_approve($revision_id = 0) {
 	
 	$blogname = wp_specialchars_decode( get_option('blogname'), ENT_QUOTES );
 	
-	do {
-		if ( !$revision = wp_get_post_revision( $revision_id ) ) {
-			if (!$revision = get_post($revision_id)) {
-				break;
+	if ( !$revision = wp_get_post_revision( $revision_id ) ) {
+		if (!$revision = get_post($revision_id)) {
+			return false;
+		}
+	}
+
+	$published_id = ('revision' == $revision->post_type) ? $revision->post_parent : rvy_post_id($revision_id);
+
+	if (!$published_id) {
+		return false;
+	}
+
+	if (!$post = get_post($published_id)) {
+		return false;
+	}
+
+	if (!current_user_can('approve_revision', $revision_id) 
+	&& (!defined('REVISIONARY_LEGACY_APPROVE_PERMISSIONS') || !current_user_can('edit_post', $post->ID))
+	) {
+		if ($batch_process) {
+			return false;
+		} else {
+			return;
+		}
+	}
+
+	if (!$batch_process) {
+		check_admin_referer( "approve-post_$post->ID|$revision->ID" );
+	}
+
+	if ((!empty($_REQUEST['editor']) || !empty($_REQUEST['rvy_ajax_value'])) && !defined('REVISIONARY_IGNORE_AUTOSAVE')) {
+		if (!\PublishPress\Revisions\Utils::isBlockEditorActive()) {
+			if ($autosave_post = \PublishPress\Revisions\Utils::get_post_autosave($revision_id, $current_user->ID)) {
+				if (strtotime($autosave_post->post_modified_gmt) > strtotime($revision->post_modified_gmt)) {
+					$set_post_properties = [       
+						'post_content',
+						'post_content_filtered',
+						'post_title',
+						'post_excerpt',
+					];
+						
+					$update_data = [];
+	
+					foreach($set_post_properties as $prop) {
+						if (!empty($autosave_post) && !empty($autosave_post->$prop)) {
+							$update_data[$prop] = $autosave_post->$prop;
+						}
+					}
+	
+					if ($update_data) {
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+						$wpdb->update($wpdb->posts, $update_data, ['ID' => $revision_id]);
+					}
+	
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+					$wpdb->delete($wpdb->posts, ['ID' => (int) $autosave_post->ID]);
+				}
 			}
 		}
+	}
 
-		$published_id = ('revision' == $revision->post_type) ? $revision->post_parent : rvy_post_id($revision_id);
+	clean_post_cache($post->ID);
 
-		if (!$published_id) {
-			break;
+	if ($post && rvy_get_option('publish_by_revision')) {
+		if (empty($post->post_name)) {
+			$data = [];
+			$data['post_name'] = wp_unique_post_slug(sanitize_title($post->post_title, $post->ID), $post->ID, 'publish', $post->post_type, $post->post_parent);
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update($wpdb->posts, ['post_name' => $data['post_name']], ['ID' => $post->ID]);
+			clean_post_cache($post->ID);
 		}
+	}
 
-		if (!$post = get_post($published_id)) {
-			break;
-		}
+    if (!rvy_revision_metadata_is_safe($revision_id, $post->ID, ['skip_meta_keys' => revisionary_disabled_meta_keys()])) {
+        $error = new WP_Error('revisionary_unsafe_metadata', __('Revision metadata contains unsupported objects.', 'revisionary'));
+        if (!$batch_process) { wp_die(esc_html($error->get_error_message())); }
+        return $error;
+    }
 
-		if ( $type_obj = get_post_type_object( $post->post_type ) ) {
-			if ( ! agp_user_can( $type_obj->cap->edit_post, $post->ID, '', array( 'skip_revision_allowance' => true ) ) )
-				break;
-		}
+	$published_url = get_permalink($post->ID);
 
-		if (!$batch_process) {
-			check_admin_referer( "approve-post_$post->ID|$revision->ID" );
-		}
+	$type_obj = get_post_type_object($post->post_type);
 
-		clean_post_cache($post->ID);
-		$published_url = get_permalink($post->ID);
+	if ( empty( $_REQUEST['rvy_redirect'] ) && is_post_type_viewable($type_obj) ) {
+		$redirect = $published_url;
+	}
 
-		$db_action = false;
+	$db_action = false;
 		
-		// If requested publish date is in the past or now, publish the revision
+	// If requested publish date is in the past or within the scheduling limit, publish the revision
 		if ( strtotime( $revision->post_date_gmt ) <= agp_time_gmt() ) {
-			$status_obj = get_post_status_object( $revision->post_status );
+			$status_obj = get_post_status_object( $revision->post_mime_type );
 
-			global $wpdb;
-
-			if ( empty($status_obj->public) && empty($status_obj->private) ) { // && ( 'future-revision' != $revision->post_status ) ) {
+			if ( empty($status_obj->public) && empty($status_obj->private) ) {
 				$db_action = true;
 				
 				if ('revision' == $revision->post_type) {
@@ -81,6 +483,7 @@ function rvy_revision_approve($revision_id = 0) {
 					if ( class_exists('WPCom_Markdown') && ! defined( 'RVY_DISABLE_MARKDOWN_WORKAROUND' ) )
 						$data['post_content_filtered'] = $revision->post_content;
 					
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 					$wpdb->update( $wpdb->posts, $data, array( 'ID' => $revision->ID ) );
 					
 					wp_restore_post_revision( $revision->ID, array( 'post_content', 'post_title', 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' ) );
@@ -89,12 +492,18 @@ function rvy_revision_approve($revision_id = 0) {
 					
 					clean_post_cache( $revision->ID );
 				} else {
-					$_result = rvy_apply_revision($revision->ID, $revision->post_status);
+					$_result = rvy_apply_revision($revision->ID, $revision->post_mime_type);
+
 					if (!$_result || is_wp_error($_result)) {
 						// Go ahead with the normal redirect because the revision may have been approved / published already.
 						// If revision does not exist, preview's Not Found will prevent false impression of success.
 						$approval_error = true;
-						break;
+					return false;
+					}
+
+					if (!empty($update_data)) {
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+						$wpdb->update($wpdb->posts, $update_data, ['ID' => $published_id]);
 					}
 
 					clean_post_cache($post->ID);
@@ -108,50 +517,86 @@ function rvy_revision_approve($revision_id = 0) {
 
 		// If requested publish date is in the future, schedule the revision
 		} else {
-			if ( 'future-revision' != $revision->post_status ) {
-				global $wpdb;
-				$wpdb->update( $wpdb->posts, array( 'post_status' => 'future-revision' ), array( 'ID' => $revision->ID ) );
+			if ( 'future-revision' != $revision->post_mime_type ) {
+				$update_fields = ['post_mime_type' => 'future-revision'];
+
+				$_post_status = (rvy_get_option('rvy_permissions_compat_mode')) ? 'future-revision' : 'pending';
+				$update_fields['post_status'] = apply_filters('revisionary_post_revision_status', $_post_status, 'future-revision', $revision->ID);
+
+				$wpdb->update( $wpdb->posts, $update_fields, array( 'ID' => $revision->ID ) );  // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 				
-				$update_next_publish_date = true;
-				
+				rvy_update_next_publish_date(['revision_id' => $revision_id]);
 				$db_action = true;
-				
 				clean_post_cache( $revision->ID );
+
+				$revision_before = (object) (array) $revision;
+				$revision->post_mime_type = 'future-revision';
+
+				do_action('revisionary_scheduled', $post->ID, $revision, $revision_before);
 			} else {
-				// this scheduled revision is already approved, so don't included in reported bulk approval count
-				$approval_error = true;
+				$approval_error = true;	 // This scheduled revision is already approved, so don't included in reported bulk approval count
 			}
 
 			$revision_status = 'future-revision';
 			$last_arg = array( "revision_action" => 1, 'scheduled' => $revision->ID );
 			$scheduled = $revision->post_date;
+
+			update_post_meta($revision->ID, '_rvy_approved_by', $current_user->ID);
 		}
-		
+
+		clean_post_cache($revision->ID);
+
+		// Support workaround to prevent notification when an Administrator or Editor created the revision
+        if (defined('REVISIONARY_LIMIT_ADMIN_NOTIFICATIONS')) {
+			$user = ($current_user->ID != $revision->post_author) ? new WP_User($revision->post_author) : $current_user;
+
+			if ($user && !empty($user->ID)) {
+				foreach (['REVISIONARY_LIMIT_NOTIFICATION_SUBMITTER_ROLES', 'RVY_MONITOR_ROLES', 'SCOPER_MONITOR_ROLES'] as $const) {
+					if (defined($const)) {
+						$skip_notification_roles = array_map('trim', explode(',', constant($const)));
+						break;
+					}
+				}
+
+				if (empty($skip_notification_roles)) {
+					$skip_notification_roles = ['editor', 'administrator'];
+				}
+			}
+
+			if (array_intersect($user->roles, $skip_notification_roles)) {
+				$skip_notification = true;
+			}
+		}
+
+		$use_pp_notifications = defined('PUBLISHPRESS_VERSION') && version_compare(PUBLISHPRESS_VERSION, '4.6-beta', '>=') && rvy_get_option('use_publishpress_notifications');
+
 		// Don't send approval notification on restoration of a past revision
-		if ('revision' != $revision->post_type) {
+		if (('revision' != $revision->post_type) && empty($skip_notification) && !$use_pp_notifications) {
 			$type_obj = get_post_type_object( $post->post_type );
 			$type_caption = $type_obj->labels->singular_name;
 
-			$title = sprintf(__('[%s] Revision Approval Notice', 'revisionary' ), $blogname );
-			$message = sprintf( __('A revision to your %1$s "%2$s" has been approved.', 'revisionary' ), $type_caption, $post->post_title ) . "\r\n\r\n";
+			$title = sprintf(esc_html__('[%s] Revision Approval Notice', 'revisionary' ), $blogname );
+			$message = sprintf( esc_html__('A revision to the %1$s "%2$s" has been approved.', 'revisionary' ), $type_caption, $post->post_title ) . "\r\n\r\n";
+			$message = str_replace($message, '&quot;', '"', $message);
 
 			if ( $revisor = new WP_User( $revision->post_author ) )
-				$message .= sprintf( __('The submitter was %1$s.', 'revisionary'), $revisor->display_name ) . "\r\n\r\n";
+				$message .= sprintf( esc_html__('The submitter was %1$s.', 'revisionary'), $revisor->display_name ) . "\r\n\r\n";
 
 			if ( $scheduled ) {
-				$datef = __awp( 'M j, Y @ g:i a' );
-				$message .= sprintf( __('It will be published on %s', 'revisionary' ), agp_date_i18n( $datef, strtotime($revision->post_date) ) ) . "\r\n\r\n";
+				$datef = get_option('date_format') . ' ' . get_option('time_format');
+				$message .= sprintf( esc_html__('It will be published on %s', 'revisionary' ), agp_date_i18n( $datef, strtotime($revision->post_date) ) ) . "\r\n\r\n";
 				
-				$preview_link = rvy_preview_url($revision);
+				if (rvy_get_option('revision_preview_links') && rvy_revision_has_public_preview($revision)) {
+					$preview_link = rvy_preview_url($revision);
+					$message .= esc_html__( 'Preview it here: ', 'revisionary' ) . $preview_link . "\r\n\r\n";
+				}
 
-				$message .= __( 'Preview it here: ', 'revisionary' ) . $preview_link . "\r\n\r\n";
-
-				$message .= __( 'Editor: ', 'revisionary' ) . admin_url("post.php?post={$revision->ID}&action=edit") . "\r\n";
+				$message .= esc_html__( 'Editor: ', 'revisionary' ) . rvy_admin_url("post.php?post={$revision->ID}&action=edit") . "\r\n";
 			} else {
-				$message .= __( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";	
+				$message .= esc_html__( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";	
 			}
 			
-			if ( $db_action && rvy_get_option( 'rev_approval_notify_author' ) ) {
+			if ( $db_action && rvy_get_option( 'rev_approval_notify_author' ) && rvy_get_option('legacy_notifications') ) {
 				if (function_exists('get_multiple_authors')) {
 					$authors = get_multiple_authors($post);
 				} else {
@@ -176,9 +621,9 @@ function rvy_revision_approve($revision_id = 0) {
 				}
 			}
 			
-			if ( $db_action && rvy_get_option( 'rev_approval_notify_admin' ) ) {
+			if ( $db_action && rvy_get_option( 'rev_approval_notify_admin' ) && rvy_get_option('legacy_notifications') ) {
 				require_once(dirname(REVISIONARY_FILE).'/revision-workflow_rvy.php');
-				$admin_ids = Rvy_Revision_Workflow_UI::getRecipients('rev_approval_notify_admin', ['type_obj' => $type_obj, 'published_post' => $post]);
+				$admin_ids = apply_filters('revisionary_approval_notify_admin', Rvy_Revision_Workflow_UI::getRecipients('rev_approval_notify_admin', ['type_obj' => $type_obj, 'published_post' => $post]), ['post_type' => $type_obj->name, 'post_id' => $post->ID, 'revision_id' => $revision->ID]);
 
 				foreach($admin_ids as $user_id) {
 					if ($user = new WP_User($user_id)) {
@@ -197,7 +642,7 @@ function rvy_revision_approve($revision_id = 0) {
 				}
 			}
 
-			if ( $db_action && defined( 'RVY_NOTIFY_SUPER_ADMIN' ) && is_multisite() ) {
+			if ( $db_action && defined( 'RVY_NOTIFY_SUPER_ADMIN' ) && is_multisite() && rvy_get_option('legacy_notifications') ) {
 				$super_admin_logins = get_super_admins();
 				foreach( $super_admin_logins as $user_login ) {
 					if ( $super = new WP_User($user_login) )
@@ -215,21 +660,26 @@ function rvy_revision_approve($revision_id = 0) {
 				}
 			}
 			
-			if ( $db_action && rvy_get_option( 'rev_approval_notify_revisor' ) ) {
-				$title = sprintf(__('[%s] Revision Approval Notice', 'revisionary' ), $blogname );
-				$message = sprintf( __('The revision you submitted for the %1$s "%2$s" has been approved.', 'revisionary' ), $type_caption, $revision->post_title ) . "\r\n\r\n";
+			if (($db_action || !empty($args['force_notify'])) && rvy_get_option( 'rev_approval_notify_revisor' ) && rvy_get_option('legacy_notifications')) {
+				$title = sprintf(esc_html__('[%s] Revision Approval Notice', 'revisionary' ), $blogname );
+				$message = sprintf( esc_html__('The revision you submitted for the %1$s "%2$s" has been approved.', 'revisionary' ), $type_caption, $revision->post_title ) . "\r\n\r\n";
+
+				if (!defined('REVISIONARY_LEGACY_MESSAGE_QUOTES')) {
+					$message = str_replace($message, '&quot;', '"', $message);
+				}
 
 				if ( $scheduled ) {
-					$datef = __awp( 'M j, Y @ g:i a' );
-					$message .= sprintf( __('It will be published on %s', 'revisionary' ), agp_date_i18n( $datef, strtotime($revision->post_date) ) ) . "\r\n\r\n";
+					$datef = get_option('date_format') . ' ' . get_option('time_format');
+					$message .= sprintf( esc_html__('It will be published on %s', 'revisionary' ), agp_date_i18n( $datef, strtotime($revision->post_date) ) ) . "\r\n\r\n";
 					
-					$preview_link = rvy_preview_url($revision);
+					if (rvy_get_option('revision_preview_links') && rvy_revision_has_public_preview($revision)) {
+						$preview_link = rvy_preview_url($revision);
+						$message .= esc_html__( 'Preview it here: ', 'revisionary' ) . $preview_link . "\r\n\r\n";
+					}
 
-					$message .= __( 'Preview it here: ', 'revisionary' ) . $preview_link . "\r\n\r\n";
-
-					$message .= __( 'Editor: ', 'revisionary' ) . admin_url("post.php?post={$revision->ID}&action=edit") . "\r\n";
+					$message .= esc_html__( 'Editor: ', 'revisionary' ) . rvy_admin_url("post.php?post={$revision->ID}&action=edit") . "\r\n";
 				} else {
-					$message .= __( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";	
+					$message .= esc_html__( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";	
 				}
 
 				if ( $author = new WP_User( $revision->post_author, '' ) ) {
@@ -248,18 +698,35 @@ function rvy_revision_approve($revision_id = 0) {
 			}
 		}
 
-		if ( empty( $_REQUEST['rvy_redirect'] ) && ! $scheduled ) {
-			$redirect = $published_url;
-		} elseif ( !empty($_REQUEST['rvy_redirect']) && 'edit' == $_REQUEST['rvy_redirect'] ) {
+		$type_obj = get_post_type_object($post->post_type);
+
+		$edit_redirect = !empty($scheduled) && (
+			(!empty($_REQUEST['rvy_redirect']) && ('edit' == sanitize_key($_REQUEST['rvy_redirect'])))
+			|| defined('REVISIONARY_SCHEDULE_CONTINUE_EDITING') 
+			|| apply_filters('revisionary_revision_schedule_continue_editing', false, $revision->ID)
+		);
+
+		if (empty($_REQUEST['rvy_redirect']) && !$scheduled && rvy_revision_has_public_preview($post)) {
+			$redirect = add_query_arg('rvy_approval', 1, $published_url);
+
+		} elseif ($edit_redirect) {
 			$redirect = add_query_arg( $last_arg, "post.php?post=$revision_id&action=edit" );
-		} else {
+
+		} elseif (rvy_revision_has_public_preview($post)) {
 			$redirect = rvy_preview_url($revision, ['post_type' => $post->post_type]);
+		} elseif ($scheduled) {
+			$redirect = rvy_compare_url($revision);
+		} else {
+			$redirect = get_edit_post_link($post, 'raw') ?: rvy_admin_url('admin.php?page=revisionary-q');
 		}
 
-	} while (0);
 	
+	clean_post_cache($revision_id);
+
+	delete_metadata('post', $post->ID, '_elementor_element_cache');
+
 	if (!empty($update_next_publish_date)) {
-		rvy_update_next_publish_date();
+		rvy_update_next_publish_date(['revision_id' => $revision_id]);
 	}
 
 	if (!$batch_process) {	
@@ -272,11 +739,11 @@ function rvy_revision_approve($revision_id = 0) {
 	}
 
 	if (empty($approval_error)) {
-		do_action( 'revision_approved', $revision->post_parent, $revision->ID );
+		do_action( 'revision_approved', $post->ID, $revision->ID );
 	}
 
 	if (!$batch_process) {
-		wp_redirect( $redirect );
+		wp_safe_redirect( $redirect );
 		exit;
 	}
 
@@ -286,82 +753,50 @@ function rvy_revision_approve($revision_id = 0) {
 }
 
 function rvy_revision_restore() {
-	require_once( ABSPATH . 'wp-admin/admin.php');
-	$revision_id = $_GET['revision'];
+	if (!isset($_GET['revision'])) {
+		return;
+	}
+
+	$revision_id = (int) $_GET['revision'];
 	$redirect = '';
 	
-	do {
-		if ( !$revision = wp_get_post_revision( $revision_id ) )
-			break;
+	if ( !$revision = wp_get_post_revision( $revision_id ) ) {
+		return false;
+	}
 
-		if ( !$post = get_post( $revision->post_parent ) )
-			break;
+	if ( !$post = get_post( $revision->post_parent ) ) {
+		return false;
+	}
 
-		if ( $type_obj = get_post_type_object( $post->post_type ) ) {
-			if ( ! agp_user_can( $type_obj->cap->edit_post, $revision->post_parent, '', array( 'skip_revision_allowance' => true ) ) )
-				break;
-		}
+	if (!current_user_can('edit_post', $revision->post_parent)
+        || (rvy_get_option('revision_restore_require_cap') && !is_content_administrator_rvy() && !current_user_can('restore_revisions'))) {
+		return false;
+	}
 
-		check_admin_referer( "restore-post_{$post->ID}|$revision->ID" );
-		//wp_restore_post_revision( $revision_id );
+	check_admin_referer( "restore-post_{$post->ID}|$revision->ID" );
 
-		$published_url = get_permalink($post->ID);
+    if (!rvy_revision_metadata_is_safe($revision_id, $post->ID)) {
+        wp_die(esc_html__('Revision metadata contains unsupported objects.', 'revisionary'));
+    }
 
-		global $wpdb;
-		
-		$data = array( 'post_status' => 'inherit', 'post_date' => $revision->post_modified, 'post_date_gmt' => $revision->post_modified );
-		
-		if ( class_exists('WPCom_Markdown') && ! defined( 'RVY_DISABLE_MARKDOWN_WORKAROUND' ) )
-			$data['post_content_filtered'] = $revision->post_content;
-		
-		$wpdb->update($wpdb->posts, $data, array('ID' => $revision->ID));
-		
-		wp_restore_post_revision( $revision->ID, array( 'post_content', 'post_title', 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' ) );
+	$published_url = get_permalink($post->ID);
 
-		// restore previous meta fields
+	if (!rvy_restore_archived_revision($revision->ID)) { return false; }
 
-		if (!defined('REVISIONARY_PRO_VERSION') || apply_filters('revisionary_copy_core_postmeta', true, $revision, $post, false)) {
-			revisionary_copy_meta_field('_thumbnail_id', $revision->ID, $post->ID, false);
-			revisionary_copy_meta_field('_wp_page_template', $revision->ID, $post->ID, false);
-		}
+	if ( 'inherit' == $revision->post_status ) {
+		$last_arg = array( 'revision_action' => 1, 'restored_post' => $post->ID );
+	} else {
+		$last_arg = array( 'revision_action' => 1, 'published_post' => $post->ID );
+	}
 
-		revisionary_copy_terms($revision->ID, $post->ID, false);
+	if (empty($_REQUEST['rvy_redirect'])) {
+		$redirect = $published_url;
 
-		/*
-		if ( $postmeta = $wpdb->get_results( "SELECT meta_key, meta_value FROM $wpdb->postmeta WHERE post_id = '$revision_id'", ARRAY_A ) ) {
-			foreach( $postmeta as $row ) {		
-				$row['post_id'] = $revision->post_parent;					
-				
-				if ( is_array($row['meta_value']) && ( count($row['meta_value'] <= 1 ) ) )
-					$row['meta_value'] = maybe_unserialize($row['meta_value']);	
-				
-				if ( $meta_id = $wpdb->get_var( $wpdb->prepare( "SELECT meta_id FROM $wpdb->postmeta WHERE meta_key = %s AND post_id = %d", $row['meta_key'], $revision->post_parent ) ) ) {						
-					$wpdb->update( $wpdb->postmeta, $row, array( 'meta_id' => $meta_id ) );					
-				} else {					
-					$wpdb->insert( $wpdb->postmeta, $row );					
-				}
-			}
-		}
-		*/
-
-		rvy_format_content( $revision->post_content, $revision->post_content_filtered, $post->ID );
-
-		if ( 'inherit' == $revision->post_status ) {
-			$last_arg = array( 'revision_action' => 1, 'restored_post' => $post->ID );
-		} else {
-			$last_arg = array( 'revision_action' => 1, 'published_post' => $post->ID );
-		}
-
-		if ( empty( $_REQUEST['rvy_redirect'] ) && ! $scheduled ) {
-			$redirect = $published_url;
-
-		} elseif ( 'edit' == $_REQUEST['rvy_redirect'] ) {
-			$redirect = add_query_arg( $last_arg, "post.php?post={$post->ID}&action=edit" );
-		} else {
-			$redirect = add_query_arg( $last_arg, $_REQUEST['rvy_redirect'] );
-		}
-
-	} while (0);
+	} elseif ( 'edit' == $_REQUEST['rvy_redirect'] ) {
+		$redirect = add_query_arg( $last_arg, "post.php?post={$post->ID}&action=edit" );
+	} else {
+		$redirect = add_query_arg( $last_arg, esc_url_raw(wp_unslash($_REQUEST['rvy_redirect'])) );
+	}
 
 	if ( ! $redirect ) {
 		if ( ! empty($post) && is_object($post) && ( 'post' != $post->post_type ) ) {
@@ -370,61 +805,164 @@ function rvy_revision_restore() {
 			$redirect = 'edit.php';
 	}
 
-	wp_redirect( $redirect );
+	wp_safe_redirect( $redirect );
 	exit;
 }
 
-function rvy_apply_revision( $revision_id, $actual_revision_status = '' ) {
+
+/** Restore archived content, metadata and terms through the native lifecycle. */
+function rvy_restore_archived_revision($revision_id) {
+    $revision = wp_get_post_revision($revision_id);
+    $post = $revision ? get_post($revision->post_parent) : null;
+    if (!$post || !current_user_can('edit_post', $post->ID)) { return false; }
 	global $wpdb;
+
+	$data = array( 'post_status' => 'inherit', 'post_date' => $revision->post_modified, 'post_date_gmt' => $revision->post_modified );
+
+	if ( class_exists('WPCom_Markdown') && ! defined( 'RVY_DISABLE_MARKDOWN_WORKAROUND' ) )
+		$data['post_content_filtered'] = $revision->post_content;
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	if (false === $wpdb->update($wpdb->posts, $data, array('ID' => $revision->ID))) { return false; }
+
+	if (!wp_restore_post_revision( $revision->ID, array( 'post_content', 'post_title', 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' ) )) { return false; }
+
+	// restore previous meta fields
+	revisionary_copy_postmeta($revision, $post->ID);
+
+	revisionary_copy_terms($revision, $post->ID);
+
+	clean_post_cache($revision->ID);
+	clean_post_cache($post->ID);
+
+	delete_metadata('post', $post->ID, '_elementor_element_cache');
+
+	rvy_format_content( $revision->post_content, $revision->post_content_filtered, $post->ID );
+
+
+    return $post->ID;
+}
+
+function rvy_apply_revision( $revision_id, $actual_revision_status = '' ) {
+	global $wpdb, $revisionary;
 	
 	if ( ! $revision = get_post( $revision_id ) ) {
 		return $revision;
 	}
 
-	if (! $published_id = rvy_post_id($revision_id)) {
+	$original_revision_status = $revision->post_mime_type;
+
+	// Native revision ownership is stored in post_parent. Ignore legacy
+	// workflow metadata and comment_count when restoring a historical revision.
+	if ('revision' === $revision->post_type) {
+		$published_id = (int) wp_is_post_revision($revision);
+		if (!$published_id) {
+			return false;
+		}
+	} else {
+		if (!defined('REVISIONARY_APPLY_REVISION_COMMENT_COUNT')) {
+			$published_id = get_post_meta( $revision_id, '_rvy_base_post_id', true );
+
+			$post_type = get_post_field('post_type', $published_id);
+
+			if (!$post_type) {
+				$published_id = 0;
+			} elseif ('revision' == $post_type) {
+				if ('inherit' == get_post_field('post_status', $published_id)) {
+					$_published_id = get_post_field('post_parent', $published_id);
+					
+					if ($_published_id != $revision_id) {
+					  $published_id = $_published_id;  
+					}
+				}
+		
+				$post_type = get_post_field('post_type', $published_id);
+		
+				if (!$post_type || ('revision' == $post_type)) {
+					$published_id = 0;
+				}
+			}
+		}
+
+		if (empty($published_id)) {
+			if (!$published_id = $revision->comment_count) {
+				if (! $published_id = rvy_post_id($revision_id)) {
+					return false;
+				}
+			}
+		}
+
+	}
+
+	if (('revision' !== $revision->post_type) && rvy_in_revision_workflow($published_id)) {
+		$published_id = rvy_post_id($published_id);
+	}
+
+    if ('revision' == get_post_field('post_type', $published_id)) {
 		return false;
 	}
 
 	$update = (array) $revision;
 
-	$update = wp_slash( $update ); //since data is from db
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$published = get_post($published_id);
+	if (!$published || ((int) $published->ID === (int) $revision_id)) {
+		return false;
+	}
 
-	//$published = get_post($published_id);
-	$published = $wpdb->get_row(
-		$wpdb->prepare("SELECT * FROM $wpdb->posts WHERE ID = %d", $published_id)
-	);
+	// Retain a valid existing parent without perpetuating a self-parent link.
+	$existing_parent = (int) $published->post_parent;
+	if ((int) $published->ID === $existing_parent) {
+		$existing_parent = 0;
+	}
+
+    $skip_post_meta = rvy_is_revision_status($original_revision_status) ? revisionary_disabled_meta_keys() : [];
+    if (!rvy_revision_metadata_is_safe($revision_id, $published_id, ['skip_meta_keys' => $skip_post_meta])) {
+        return new WP_Error('revisionary_unsafe_metadata', __('Revision metadata contains unsupported objects.', 'revisionary'));
+    }
 
 	if (defined('PUBLISHPRESS_MULTIPLE_AUTHORS_VERSION')) {
 		if (!$published_authors = get_multiple_authors($published_id)) {
-			if ($author = MultipleAuthors\Classes\Objects\Author::get_by_user_id((int) $published->post_author)) {
+			if ($author = \MultipleAuthors\Classes\Objects\Author::get_by_user_id((int) $published->post_author)) {
 				$published_authors = [$author];
 			}
 		}
 	}
 
 	// published post columns which should not be overwritten by revision values
-	//$update = array_diff_key($update, array_fill_keys(array('post_status', 'comment_count', 'post_name', 'guid', 'post_date', 'post_date_gmt' ), true));
 	$update = array_merge(
 		$update, 
 		array(
 			'ID' => $published->ID,
 			'post_author' => $published->post_author,
+			'post_type' => $published->post_type,
 			'post_status' => $published->post_status,
 			'comment_count' => $published->comment_count,
 			'post_name' => $published->post_name,
 			'guid' => $published->guid,
+			'post_mime_type' => $published->post_mime_type
 		)
 	);
 
 	if (
-		(('pending-revision' == $revision->post_status) && !rvy_get_option('pending_revision_update_post_date'))
-		|| (('future-revision' == $revision->post_status) && !rvy_get_option('scheduled_revision_update_post_date'))
+		((rvy_is_revision_status($revision->post_mime_type) && ('future-revision' != $revision->post_mime_type)) && !rvy_filter_option('pending_revision_update_post_date', ['revision_id' => $revision_id, 'post_id' => $published->ID]))
+		|| (('future-revision' == $revision->post_mime_type) && !rvy_filter_option('scheduled_revision_update_post_date', ['revision_id' => $revision_id, 'post_id' => $published->ID]))
 	) {
+		// todo: how was post_date_gmt of published post previously set to zero?
+		if (('0000-00-00 00:00:00' == $published->post_date_gmt) && ('0000-00-00 00:00:00' != $published->post_date)) {
+			// reconstruct post_date_gmt from stored post_date
+			$timestamp = strtotime($published->post_date);
+			$zone_diff = strtotime(current_time('mysql', 'gmt')) - strtotime(current_time('mysql'));
+			$set_date_gmt = gmdate('Y-m-d H:i:s', $timestamp + $zone_diff);
+		} else {
+			$set_date_gmt = $published->post_date_gmt;
+		}
+
 		$update = array_merge(
 			$update, 
 			array(
 				'post_date' => $published->post_date,
-				'post_date_gmt' => $published->post_date_gmt,
+				'post_date_gmt' => $set_date_gmt,
 			)
 		);
 	}
@@ -437,8 +975,66 @@ function rvy_apply_revision( $revision_id, $actual_revision_status = '' ) {
 			$orig_terms['category'] = wp_get_object_terms($published->ID, 'category', ['fields' => 'ids']);
 		}
 	}
-	
-	$post_id = wp_update_post( $update );
+
+	if (defined('POLYLANG_VERSION')) {
+		$lang_terms = wp_get_object_terms($published->ID, 'post_translations', ['fields' => 'all']);
+
+		$lang_descripts = [];
+
+		foreach($lang_terms as $term) {
+			$lang_descripts[$term->term_taxonomy_id] = $term->description;
+		}
+	}
+
+	/**
+	* Filter revision data before applying the revision.
+	*
+	* @param array $update Revision data
+	* @param WP_Post $revision Revision being applied
+	* @param Object $published Currently published post
+	*/
+	$update = apply_filters( 'revisionary_apply_revision_data', $update, $revision, $published );
+
+	$revision_content = $update['post_content'];
+
+	$enabled_fields = null;
+
+	if (rvy_is_revision_status($original_revision_status)) {
+		$enabled_fields = $revisionary->enabled_fields;
+
+		$disabled_fields = array_fill_keys(
+			[], 
+			true
+		);
+
+		if (is_array($enabled_fields)) {
+			$update = array_diff_key(
+				$update,
+				array_filter(
+					$enabled_fields, 
+					function($val) {
+						return is_null($val) || !$val;
+					}
+				),
+				$disabled_fields
+			);
+		}
+	}
+
+	// Prevent a revision from making the published post its own parent. A past
+	// revision's post_parent is the published post ID, so keep the published
+	// post's current parent instead. This must run before
+	// wp_update_post()/rvy_update_post() writes post_parent.
+	if (isset($update['post_parent']) && ((int) $published->ID === (int) $update['post_parent'])) {
+		$update['post_parent'] = $existing_parent;
+	}
+
+	if (defined('REVISIONARY_APPLY_REVISION_WP_UPDATE')) {
+		$post_id = wp_update_post( $update );
+	} else {
+		// update without filter, action applications
+		$post_id = rvy_update_post( $update );
+	}
 
 	if ( ! $post_id || is_wp_error( $post_id ) ) {
 		return $post_id;
@@ -450,39 +1046,82 @@ function rvy_apply_revision( $revision_id, $actual_revision_status = '' ) {
 
 	// Apply requested slug, if applicable. 
 	// Otherwise, work around unexplained reversion of editor-modified post slug back to default format on some sites  @todo: identify plugin interaction
-	$wpdb->update($wpdb->posts, array('post_name' => $set_slug, 'guid' => $published->guid), array('ID' => $post_id));
+	$update_fields = ['post_name' => $set_slug, 'guid' => $published->guid, 'post_type' => $published->post_type, 'post_status' => $published->post_status, 'post_mime_type' => $published->post_mime_type];
 
+	// Prevent wp_insert_post() from stripping inline html styles
+	if (!defined('RVY_DISABLE_REVISION_CONTENT_PASSTHRU')) {
+		$update_fields['post_content'] = $revision_content;
+	}
+	
 	$_post = get_post($post_id);
 
 	// prevent published post status being set to future when a scheduled revision is manually published before the stored post_date
 	if ($_post && ($_post->post_status != $published->post_status)) {
-		$wpdb->update($wpdb->posts, array('post_status' => $published->post_status), array('ID' => $post_id));
+		$update_fields['post_status'] = $published->post_status;
 	}
 
+	$update_fields = apply_filters('revisionary_apply_revision_fields', $update_fields, $revision, $published, $actual_revision_status);
+
+	$revision_statuses = array_diff(
+		rvy_revision_statuses(),
+		['future-revision']
+	);
+
 	if (
-		(('pending-revision' == $revision->post_status) && rvy_get_option('pending_revision_update_post_date'))
-		|| (('future-revision' == $revision->post_status) && rvy_get_option('scheduled_revision_update_post_date'))
+		(in_array($revision->post_mime_type, $revision_statuses, true) && rvy_filter_option('pending_revision_update_modified_date', ['revision_id' => $revision_id, 'post_id' => $published->ID]))
+		|| (('future-revision' == $revision->post_mime_type) && rvy_filter_option('scheduled_revision_update_modified_date', ['revision_id' => $revision_id, 'post_id' => $published->ID]))
 	) {
-		if ($_post) {
-			if ($_post->post_date_gmt != $_post->post_modified_gmt) {
-				$wpdb->update(
-					$wpdb->posts, 
-					['post_date' => $_post->post_modified, 'post_date_gmt' => $_post->post_modified_gmt], 
-					['ID' => $post_id]
-				);
-			}
+		$post_modified = current_time('mysql');
+		$post_modified_gmt = current_time('mysql', 1);
+	} else {
+		$post_modified = $published->post_modified;
+		$post_modified_gmt = $published->post_modified_gmt;
+	}
+
+	$update_fields['post_modified'] = $post_modified;
+	$update_fields['post_modified_gmt'] = $post_modified_gmt;
+
+	if (
+		(in_array($revision->post_mime_type, $revision_statuses, true) && rvy_filter_option('pending_revision_update_post_date', ['revision_id' => $revision_id, 'post_id' => $published->ID]))
+		|| (('future-revision' == $revision->post_mime_type) && rvy_filter_option('scheduled_revision_update_post_date', ['revision_id' => $revision_id, 'post_id' => $published->ID]))
+	) {
+		$update_fields['post_date'] = current_time('mysql');
+		$update_fields['post_date_gmt'] = current_time('mysql', 1);
+
+	} elseif (!empty($update['post_date'])) {
+		$update_fields['post_date'] = $update['post_date'];
+		$update_fields['post_date_gmt'] = $update['post_date_gmt'];
+	}
+
+	// Safeguard: prevent invalid hierarchy and broken Pages admin
+	if (!empty($update_fields['post_parent']) && ($post_id == $update_fields['post_parent'])) {
+		$update_fields['post_parent'] = $existing_parent;
+	}
+
+	if ($author_selection = get_post_meta($revision_id, '_rvy_author_selection', true)) {
+		$user = get_user_by('ID', $author_selection);
+
+		if (is_a($user, 'WP_User') && rvy_can_select_revision_author($revision_id, $author_selection, (int) get_post_meta($revision_id, '_rvy_author_selector', true))
+            && get_post_meta($revision_id, '_rvy_author_selector', true)) {
+			$update_fields['post_author'] = $author_selection;
 		}
 	}
 
-	$post_modified_gmt = get_post_field('post_modified_gmt', $post_id);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	if ( false === $wpdb->update( $wpdb->posts, $update_fields, ['ID' => $post_id] ) ) {
+		return new WP_Error( 'revisionary_publication_failed', __( 'The revision could not be published.', 'revisionary' ) );
+	}
+
+	if ( 'future-revision' === $original_revision_status ) {
+		rvy_clear_revision_publication_events( $revision_id );
+	}
 
 	// also copy all stored postmeta from revision
-	global $revisionary;
 
 	$is_imported = get_post_meta($revision_id, '_rvy_imported_revision', true);
 
 	// work around bug in < 2.0.7 that saved all scheduled revisions without terms
-	if (!$is_imported && ('future-revision' == $revision->post_status)) {
+	if (!$is_imported && ('future-revision' == $revision->post_mime_type)) {
 		if ($install_time = get_option('revisionary_2_install_time')) {
 			if (strtotime($revision->post_modified_gmt) < $install_time) {
 				$is_imported = true;
@@ -490,30 +1129,130 @@ function rvy_apply_revision( $revision_id, $actual_revision_status = '' ) {
 		}
 	}
 
-	if (!defined('REVISIONARY_PRO_VERSION') || apply_filters('revisionary_copy_core_postmeta', true, $revision, $published, !$is_imported)) {
-		revisionary_copy_meta_field('_thumbnail_id', $revision->ID, $published->ID, !$is_imported);
-		revisionary_copy_meta_field('_wp_page_template', $revision->ID, $published->ID, !$is_imported);
+	if (is_array($enabled_fields)) {
+		$skip_post_meta = revisionary_disabled_meta_keys($enabled_fields);
+	} else {
+		$skip_post_meta = [];
+	}
+
+	$meta_result = revisionary_copy_postmeta($revision, $published->ID, ['skip_meta_keys' => $skip_post_meta, 'apply_empty' => !$is_imported]);
+  if (is_wp_error($meta_result)) { return $meta_result; }
+
+	$_args = ['apply_empty' => !$is_imported, 'applying_revision' => true, 'skip_taxonomies' => []];
+
+	if (is_array($enabled_fields) && empty($enabled_fields['taxonomies'])) {
+		$_args['include_taxonomies'] = ['category', 'post_tag'];
+	}
+
+	if (is_array($enabled_fields) && empty($enabled_fields['category'])) {
+		$_args['skip_taxonomies'] []= 'category';
+	}
+
+	if (is_array($enabled_fields) && empty($enabled_fields['post_tag'])) {
+		$_args['skip_taxonomies'] []= 'post_tag';
 	}
 
 	// Allow Multiple Authors revisions to be applied to published post. Revision post_author is forced to actual submitting user.
-	//$skip_taxonomies = (defined('PUBLISHPRESS_MULTIPLE_AUTHORS_VERSION')) ? ['author'] : [];
-	revisionary_copy_terms($revision_id, $post_id, !$is_imported);
+	revisionary_copy_terms($revision_id, $post_id, $_args);
 
 	if (defined('PUBLISHPRESS_MULTIPLE_AUTHORS_VERSION') && $published_authors) {
 		// Make sure Multiple Authors values were not wiped due to incomplete revision data
-		if (!get_multiple_authors($post_id)) {
+		if (function_exists('get_post_authors') && !get_post_authors($post_id, true)) {
 			rvy_set_ma_post_authors($post_id, $published_authors);
 		}
 	}
 
-	// @todo save change as past revision?
-	//$wpdb->delete($wpdb->posts, array('ID' => $revision_id));
-	$wpdb->update($wpdb->posts, array('post_type' => 'revision', 'post_status' => 'inherit', 'post_parent' => $post_id, 'comment_count' => 0), array('ID' => $revision_id));
+	if ($published_id != $revision_id) {
+		$num_revisions = revisionary_count_revisions($published_id);
 
-	// @todo save change as past revision?
-	$wpdb->delete($wpdb->postmeta, array('post_id' => $revision_id));
+		if (!defined('REVISIONARY_NO_SCHEDULED_REVISION_ARCHIVE')) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$wpdb->posts, 
+				['post_type' => 'revision', 
+				'post_status' => 'inherit', 
+				'post_date' => current_time('mysql'), 
+				'post_date_gmt' => current_time('mysql', 1), 
+				'post_parent' => $post_id, 
+				'comment_count' => 0,
+				'post_mime_type' => $published->post_mime_type
+				],
+				['ID' => $revision_id]
+			);
 
-	update_post_meta($revision_id, '_rvy_published_gmt', $post_modified_gmt);
+			$post = $published;
+
+			if (!is_object($post) || empty($post->ID)) {
+				return;
+			}
+		
+			$post_id = $post->ID;
+
+			/*
+			* If a limit for the number of revisions to keep has been set,
+			* delete the oldest ones.
+			*/
+			$revisions_to_keep = wp_revisions_to_keep(get_post($post));
+
+			if ($revisions_to_keep >= 0 ) {
+				$revisions = wp_get_post_revisions( $post_id, array( 'order' => 'ASC' ) );
+			
+				/**
+				 * Filters the revisions to be considered for deletion.
+				 *
+				 * @since 6.2.0
+				 *
+				 * @param WP_Post[] $revisions Array of revisions, or an empty array if none.
+				 * @param int       $post_id   The ID of the post to save as a revision.
+				 */
+				$revisions = apply_filters(
+					'wp_save_post_revision_revisions_before_deletion',
+					$revisions,
+					$post_id
+				);
+			
+				$delete = count( $revisions ) - $revisions_to_keep;
+			
+				if ($delete >= 1) {
+					$revisions = array_slice( $revisions, 0, $delete );
+				
+					for ( $i = 0; isset( $revisions[ $i ] ); $i++ ) {
+						if ( false !== strpos( $revisions[ $i ]->post_name, 'autosave' ) ) {
+							continue;
+						}
+				
+						wp_delete_post_revision( $revisions[ $i ]->ID );
+					}
+				}
+			}
+		} else {
+			wp_delete_post($revision_id, true);
+		}
+
+		$num_revisions = $num_revisions - 1;
+
+		// If published revision was the last remaining pending / scheduled, clear _rvy_has_revisions postmeta flag 
+		revisionary_refresh_postmeta($published_id, compact('num_revisions'));
+
+		if (!rvy_get_option('archive_postmeta')) {
+			$approved_by = get_post_meta($revision_id, '_rvy_approved_by', true);
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->delete($wpdb->postmeta, array('post_id' => $revision_id));
+		}
+	}
+	
+	rvy_update_post_meta($revision_id, '_rvy_published_gmt', current_time('mysql', 1));
+
+	rvy_update_post_meta($revision_id, '_rvy_prev_revision_status', $actual_revision_status);
+
+	if ('future-revision' != $actual_revision_status) {
+		global $current_user;
+		rvy_update_post_meta($revision_id, '_rvy_approved_by', $current_user->ID);
+
+	} elseif (!empty($approved_by)) {
+		rvy_update_post_meta($revision_id, '_rvy_approved_by', $approved_by);
+	}
 
 	if (!empty($orig_terms) && is_array($orig_terms)) {
 		foreach($orig_terms as $taxonomy => $terms) {
@@ -523,9 +1262,150 @@ function rvy_apply_revision( $revision_id, $actual_revision_status = '' ) {
 		}
 	}
 
-	rvy_delete_past_revisions($revision_id);
+	if (defined('POLYLANG_VERSION')) {
+		if (!empty($lang_descripts)) {
+			foreach($lang_descripts as $tt_id => $descript) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->update($wpdb->term_taxonomy, ['description' => $descript], ['term_taxonomy_id' => $tt_id]);
+			}
+		}
+	}
+
+	if (rvy_get_option('copy_revision_comments_to_post')) {
+		if ($rev_comments = get_comments([
+			'post_id' => $revision_id, 
+			'status' => 'editorial-comment',
+		])) {
+			$post_comments = get_comments([
+				'post_id' => $published->ID, 
+				'status' => 'editorial-comment',
+			]);
+
+			foreach($rev_comments as $comment) {
+				$arr_comment = (array) $comment;
+				$arr_comment['comment_post_ID'] = $published->ID;
+
+				// Don't copy a revision comment if published post already has an identical comment
+				foreach($post_comments as $post_comment) {
+					if ($post_comment->comment_content == $comment->comment_content) {
+						continue 2;
+					}
+				}
+
+				wp_insert_comment($arr_comment);
+			}
+		}
+	}
+
+	$trigger_post_update_actions = rvy_get_option('trigger_post_update_actions');
+
+	if ($trigger_post_update_actions || (defined('PUBLISHPRESS_REVISIONS_PRO_VERSION') && defined('PUBLISHPRESS_VERSION') && rvy_get_option('use_publishpress_notifications'))) {
+		$_published = get_post($published->ID);
+
+		if (!defined('RVY_NO_TRANSITION_STATUS_ACTION')) {
+			$old_status = (defined('RVY_TRANSITION_ACTION_USE_REVISION_STATUS')) ? $revision->post_status : 'pending';
+			do_action('transition_post_status', $published->post_status, $old_status, $_published);
+		}
+	}
+
+	if ($trigger_post_update_actions) {
+		if (!defined('RVY_NO_SAVE_POST_ACTION')) {
+			remove_action('save_post', array($revisionary, 'actSavePost'), 20, 2);
+
+			if (function_exists('presspermit')) {
+				presspermit()->flags['ignore_save_post'] = true;
+			}
+
+			do_action('save_post', $published->ID, $_published, true);
+
+			if (function_exists('presspermit')) {
+				unset(presspermit()->flags['ignore_save_post']);
+			}
+		}
+
+		if (!defined('RVY_NO_AFTER_INSERT_ACTION') && !empty($_published)) {
+			do_action('wp_after_insert_post', $_published->ID, $_published, true, $published);
+		}
+	}
+
+	if (defined('PUBLISHPRESS_VERSION') && rvy_get_option('rev_publication_delete_ed_comments')) {
+		$wpdb->query(											// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->prepare(
+				"DELETE FROM $wpdb->comments WHERE comment_approved = 'editorial-comment' AND (comment_post_ID = %d OR comment_post_ID = %d)",
+				$revision_id,
+				$published->ID
+			)
+		);
+	}
+
+	if (!rvy_get_option('extended_archive')) {
+		rvy_delete_past_revisions($revision_id);
+
+		rvy_delete_redundant_revisions($revision);
+	}
+
+	clean_post_cache($revision_id);
+	clean_post_cache($published->ID);
+
+	delete_metadata('post', $published->ID, '_elementor_element_cache');
+
+	if (!defined('REVISIONARY_DISABLE_SECONDARY_CACHE_FLUSH')) {
+		wp_cache_delete( $published->ID, 'posts' );
+		wp_cache_delete( $published->ID, 'post_meta' );
+		wp_cache_delete( $revision_id, 'posts' );
+		wp_cache_delete( $revision_id, 'post_meta' );
+	}
+
+	if (defined('LSCWP_V')) {
+		do_action('litespeed_purge_post', $published->ID);
+		do_action('litespeed_purge_post', $revision_id);
+	}
+
+	if (function_exists('rocket_clean_post') && !defined('REVISIONARY_DISABLE_ROCKET_CLEAN')) {
+		rocket_clean_post($published->ID);
+		rocket_clean_post($revision_id);
+	}
+
+	if (function_exists('w3tc_flush_post') && !defined('REVISIONARY_DISABLE_W3TC_CACHE_FLUSH')) {
+		w3tc_flush_post($published->ID, true);
+		w3tc_flush_post($revision_id, true);
+	}
+
+	// Passing ignore_revision_ids is not theoretically necessary here since this call occurs after deletion, but avoid any cache clearance timing issues.
+	revisionary_refresh_revision_flags($published->ID, ['ignore_revision_ids' => $revision_id]);
+
+	/**
+	 * Trigger after a revision has been applied.
+	 *
+	 * @param int $post_id The post ID.
+	 * @param int $revision_id The revision object.
+	 */
+	do_action( 'revision_applied', $published->ID, $revision );
+
+	if (empty($revision) || empty($revision->post_mime_type)) {
+		$revision = (object) (array) $published;
+		$revision->post_mime_type = $original_revision_status;
+		$revision->ID = $revision_id;
+	}
+
+	do_action('revisionary_revision_published', $published, $revision);
 
 	return $revision;
+}
+
+function rvy_delete_redundant_revisions($revision) {
+	global $wpdb, $current_user;
+
+	$wpdb->query(												// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->prepare(
+			"DELETE FROM $wpdb->posts WHERE post_type = %s AND post_status = %s AND post_author = %d AND post_parent = %d AND ID > %d",
+			'revision',
+			'inherit',
+			$current_user->ID,
+			rvy_post_id($revision->ID),
+			$revision->ID
+		)
+	);
 }
 
 // Restore a past revision (post_status = inherit)
@@ -533,22 +1413,24 @@ function rvy_do_revision_restore( $revision_id, $actual_revision_status = '' ) {
 	global $wpdb;
 
 	if ( $revision = wp_get_post_revision( $revision_id ) ) {
-		if ('future-revision' == $revision->post_status) {
-			rvy_publish_scheduled_revisions(array('force_revision_id' => $revision->ID));
+		if ('future-revision' == $revision->post_mime_type) {
+			rvy_publish_scheduled_revisions(['revision_id' => $revision->ID, 'force_publish' => true]);
 			return $revision;
 		}
 		
 		$revision_date = $revision->post_date;
 		$revision_date_gmt = $revision->post_date_gmt;
 
-		//$fields = array( 'post_content', 'post_title', 'post_modified', 'post_modified_gmt' );
-		
 		wp_restore_post_revision( $revision_id );
 
 		// @todo: why do revision post_date, post_date_gmt get changed?
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query( $wpdb->prepare( "UPDATE $wpdb->posts SET post_date = %s, post_date_gmt = %s WHERE ID = %d", $revision_date, $revision_date_gmt, $revision->ID ) );
 
 		// @todo: why does a redundant revision with post_author = 0 get created at revision publication?
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query( $wpdb->prepare( "DELETE FROM $wpdb->posts WHERE post_type = 'revision' AND post_author = 0 AND post_parent = %d", $revision->post_parent ) );
 	}
 
@@ -562,35 +1444,64 @@ function rvy_do_revision_restore( $revision_id, $actual_revision_status = '' ) {
 }
 
 function rvy_revision_delete() {
-	require_once( ABSPATH . 'wp-admin/admin.php');
-	$revision_id = $_GET['revision'];
+	if (!isset($_GET['revision'])) {
+		return;
+	}
+
+	$revision_id = (int) $_GET['revision'];
 	$redirect = '';
-	
-	do {
+
 		// this function is only used for past revisions (status=inherit)
 		if ( ! $revision = wp_get_post_revision( $revision_id ) )
-			break;
+		return false;
 
 		if ( ! $post = get_post( $revision->post_parent ) )
-			break;
+		return false;
 
-		if ( $type_obj = get_post_type_object( $post->post_type ) ) {
-			if ( ! current_user_can( $type_obj->cap->delete_post, $revision->post_parent ) ) {
-				break;
+		if (!get_post_type_object($post->post_type)) {
+			return false;
+		}
+
+		if (!is_content_administrator_rvy()) {
+			if ($type_obj = get_post_type_object( $post->post_type ) ) {
+				if ('revision' == $post->post_type) {
+					$check_parent = $post->post_parent;
+					
+					if (!$type_obj = get_post_type_object(get_post_field('post_type', $check_parent))) {
+					return false;
+					}
+	
+				} elseif (rvy_in_revision_workflow($post)) {
+					$check_parent = rvy_post_id($post);
+	
+				} else {
+					$check_parent = $revision->post_parent;
+				}
+	
+				if ( !current_user_can( $type_obj->cap->delete_post, $check_parent ) ) {
+				return false;
+				}
 			}
 		}
 		
 		check_admin_referer('delete-revision_' .  $revision_id);
 		
+		clean_post_cache(rvy_post_id($revision_id));
+
 		// before deleting the revision, note its status for redirect
 		wp_delete_post_revision( $revision_id );
-		$redirect = "admin.php?page=rvy-revisions&revision={$revision->post_parent}&action=view&revision_status={$revision->post_status}&deleted=1";
+
+		if (!empty($_SERVER['HTTP_REFERER']) && strpos(esc_url_raw(wp_unslash($_SERVER['HTTP_REFERER'])), 'revisionary-archive')) {
+			$redirect = add_query_arg('deleted', '1', esc_url_raw(wp_unslash($_SERVER['HTTP_REFERER'])));
+		} else {
+			$redirect = "admin.php?page=revisionary-archive&origin_post={$revision->post_parent}&revision_status={$revision->post_mime_type}&deleted=1";
+		}
 
 		rvy_delete_past_revisions($revision_id);
-	} while (0);
+
 	
 	if ( ! empty( $_GET['return'] ) && ! empty( $_SERVER['HTTP_REFERER'] ) ) {
-		$redirect = str_replace( 'trashed=', 'deleted=', $_SERVER['HTTP_REFERER'] );
+		$redirect = str_replace( 'trashed=', 'deleted=', esc_url_raw(wp_unslash($_SERVER['HTTP_REFERER'])) );
 
 	} elseif ( ! $redirect ) {
 		if ( ! empty($post) && is_object($post) && ( 'post' != $post->post_type ) ) {
@@ -599,13 +1510,11 @@ function rvy_revision_delete() {
 			$redirect = 'edit.php';
 	}
 
-	wp_redirect( $redirect );
+	wp_safe_redirect( $redirect );
 	exit;
 }
 
 function rvy_revision_bulk_delete() {
-	require_once( ABSPATH . 'wp-admin/admin.php');
-
 	check_admin_referer( 'rvy-revisions' );
 	
 	$redirect = '';
@@ -616,13 +1525,18 @@ function rvy_revision_bulk_delete() {
 	if ( empty($_POST['delete_revisions']) || empty($_POST['delete_revisions']) ) {
 
 		if ( ! empty( $_POST['left'] ) )
-			$post_id = 	$_POST['left'];
+			$post_id = (int) $_POST['left'];
 
 		elseif ( ! empty( $_POST['right'] ) )
-			$post_id = 	$_POST['right'];	
+			$post_id = (int) $_POST['right'];	
 
 	} else {
-		foreach ( $_POST['delete_revisions'] as $revision_id ) {
+		$delete_revisions = array_map('intval', (array) $_POST['delete_revisions']);
+		$post_ids = [];
+
+		foreach ($delete_revisions as $revision_id) {
+			$published_post_id = rvy_post_id();
+			
 			// this function is only used for past revisions (status=inherit)
 			if ( ! $revision = wp_get_post_revision( $revision_id ) )
 				continue;
@@ -634,116 +1548,119 @@ function rvy_revision_bulk_delete() {
 					continue;
 			}
 
-			if ( $post = get_post( $revision->post_parent ) ) {
-				if ( $type_obj = get_post_type_object( $post->post_type ) ) {
-					if ( ! current_user_can( $type_obj->cap->delete_post, $revision->post_parent ) ) {
-						continue;
-					}
-				}
-			}
-	
+            // Missing parents and unregistered types cannot establish delete authority.
+            $post = get_post($revision->post_parent);
+            $type_obj = $post ? get_post_type_object($post->post_type) : null;
+            if (!$type_obj || empty($type_obj->cap->delete_post)
+                || !current_user_can($type_obj->cap->delete_post, $post->ID)) {
+                continue;
+            }
+            $post_ids[] = $post->ID;
+
+			clean_post_cache(rvy_post_id($revision_id));
+
 			// before deleting the revision, note its status for redirect
-			$revision_status = $revision->post_status;
-			wp_delete_post_revision( $revision_id );
+			$revision_status = $revision->post_mime_type;
+			wp_delete_post($revision_id, true);
 			$delete_count++;
+
+			do_action('rvy_delete_revision', $revision_id, $published_post_id);
 
 			rvy_delete_past_revisions($revision_id);
 		}
 	}
 
-	$redirect = "admin.php?page=rvy-revisions&revision=$post_id&action=view&revision_status=$revision_status&bulk_deleted=$delete_count";
+	$redirect = "admin.php?page=revisionary-archive&origin_post=$post_id&revision_status=$revision_status&bulk_deleted=$delete_count";
 	
-	wp_redirect( $redirect );
+	wp_safe_redirect( $redirect );
 	exit;
 }
 
-function rvy_revision_unschedule() {
-	require_once( ABSPATH . 'wp-admin/admin.php');
-	$revision_id = $_GET['revision'];
+function rvy_revision_unschedule($revision_id) {
+	global $wpdb;
+
 	$redirect = '';
 	
-	do {
 		if (!$revision = get_post($revision_id)) {
-			break;
+		return false;
 		}
 
-		if (!rvy_is_revision_status($revision->post_status)) {
-			break;
+		if (!rvy_in_revision_workflow($revision)) {
+		return false;
 		}
 
 		$published_id = rvy_post_id($revision->ID);
 
 		if (!$post = get_post($published_id)) {
-			break;
+		return false;
 		}
 
-		if ( $type_obj = get_post_type_object( $revision->post_type ) ) {
-			if ( ! agp_user_can( $type_obj->cap->edit_post, $published_id, '', array( 'skip_revision_allowance' => true ) ) )
-				break;
+		if (!current_user_can('approve_revision', $revision->ID)) {
+		return false;
 		}
-		
-		check_admin_referer('unschedule-revision_' .  $revision_id);
 
-		global $wpdb;
-		$wpdb->query( "UPDATE $wpdb->posts SET post_status = 'pending-revision' WHERE ID = '$revision_id'" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update( 
+			$wpdb->posts, 
+			[
+				'post_status' => apply_filters('revisionary_post_revision_status', 'draft', 'draft-revision', $revision_id), 
+				'post_mime_type' => 'draft-revision'
+			], 
+			['ID' => $revision->ID] 
+		);
 		
+		clean_post_cache($revision->ID);
+
+		rvy_clear_revision_publication_events( $revision_id );
 		rvy_update_next_publish_date();
 
-		$redirect = rvy_preview_url($revision);
-	} while (0);
-	
-	if ( ! $redirect ) {
-		if ( ! empty($post) && is_object($post) && ( 'post' != $post->post_type ) ) {
-			$redirect = "edit.php?post_type={$post->post_type}";
-		} else
-			$redirect = 'edit.php';
-	}
-
-	wp_redirect( $redirect );
-	exit;
+	return true;
 }
 
 function rvy_revision_publish($revision_id = false) {
 	if ($revision_id) {
 		$batch_process = true;
 	} else {
-		$revision_id = $_GET['revision'];
-		$redirect = site_url();
-		$batch_process = false;
+		if (isset($_GET['revision'])) {
+			$revision_id = (int) $_GET['revision'];
+			$redirect = site_url();
+			$batch_process = false;
+		} else {
+			return;
+		}
 	}
 
-	do {
-		if ( !$revision = get_post($revision_id ) ) {
-			break;
-		}
+	if ( !$revision = get_post($revision_id ) ) {
+		return false;
+	}
 
-		if ( 'future-revision' != $revision->post_status ) {
-			break;
-		}
+	if ( 'future-revision' != $revision->post_mime_type ) {
+		return false;
+	}
 
-		if (!$published_id = rvy_post_id($revision_id)) {
-			break;
-		}
+	if (!$published_id = rvy_post_id($revision_id)) {
+		return false;
+	}
 
-		if (!$post = get_post($published_id)) {
-			break;
-		}
+	if (!$post = get_post($published_id)) {
+		return false;
+	}
 
-		if ( $type_obj = get_post_type_object( $post->post_type ) ) {
-			if ( ! agp_user_can( $type_obj->cap->edit_post, $post->ID, '', array( 'skip_revision_allowance' => true ) ) )
-				break;
-		}
+	if (!current_user_can('approve_revision', $revision_id)) {
+		return false;
+	}
 
-		if (!$batch_process) {
-			check_admin_referer( "publish-post_$post->ID|$revision->ID" );
-		}
+	if (!$batch_process) {
+		check_admin_referer( "publish-post_$post->ID|$revision->ID" );
+	}
 
-		$do_publish = true;
-		do_action( 'revision_published', rvy_post_id($revision->ID), $revision->ID );
-	} while (0);
-	
+	$do_publish = true;
+	do_action( 'revision_published', rvy_post_id($revision->ID), $revision->ID );
+
 	if (!empty($do_publish)) {
-		rvy_publish_scheduled_revisions(array('force_revision_id' => $revision->ID));
+		rvy_publish_scheduled_revisions(['revision_id' => $revision->ID, 'force_publish' => true]);
+
+		clean_post_cache($revision->ID);
 
 		if ($post) {
 			clean_post_cache($post->ID);
@@ -752,10 +1669,12 @@ function rvy_revision_publish($revision_id = false) {
 
 	if (!$batch_process) {
 		if ($post) {
-			$redirect = get_permalink($post->ID); // published URL
+			$type_obj = get_post_type_object($post->post_type);
+
+			$redirect = ($type_obj && empty($type_obj->public)) ? rvy_admin_url("post.php?action=edit&post=$post->ID") : add_query_arg('mark_current_revision', 1, get_permalink($post->ID)); // published URL
 		}
 
-		wp_redirect($redirect);
+		wp_safe_redirect($redirect);
 		exit;
 	}
 
@@ -765,17 +1684,23 @@ function rvy_revision_publish($revision_id = false) {
 }
 
 // rvy_init action passes Revisionary object
-function _rvy_publish_scheduled_revisions() {
-	rvy_publish_scheduled_revisions();
+function _rvy_publish_scheduled_revisions($revisionary_obj, $args = []) {
+	rvy_publish_scheduled_revisions($args);
 }
 
-function rvy_publish_scheduled_revisions($args = array()) {
-	global $wpdb;
+function rvy_publish_scheduled_revisions($args = []) {
+	global $wpdb, $wp_version;
 	
-	rvy_confirm_async_execution( 'publish_scheduled_revisions' );
+	if (function_exists('relevanssi_query')) {
+		remove_action( 'wp_insert_post', 'relevanssi_insert_edit', 99, 1 );
+	}
 
-	// Prevent this function from being triggered simultaneously by another site request
-	update_option( 'rvy_next_rev_publish_gmt', '2035-01-01 00:00:00' );
+	if (rvy_get_option('async_scheduled_publish') && rvy_get_option('legacy_scheduled_publication')) {
+		rvy_confirm_async_execution( 'publish_scheduled_revisions' );
+	
+		// Prevent this function from being triggered simultaneously by another site request
+		update_option( 'rvy_next_rev_publish_gmt', '2035-01-01 00:00:00' );
+	}
 	
 	$time_gmt = current_time('mysql', 1);
 	
@@ -785,23 +1710,35 @@ function rvy_publish_scheduled_revisions($args = array()) {
 
 	$revised_uris = array();
 
-	if ( ! empty( $_GET['rs_debug'] ) )
-		echo "current time: $time_gmt";
+	if (defined('WP_DEBUG') && WP_DEBUG && !empty($_GET['rs_debug'])) {						//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		echo "current time: " . esc_html($time_gmt);
+	}
 
-	if (!empty($args['force_revision_id']) && is_scalar($args['force_revision_id'])) {
+	if (!empty($args['revision_id']) && is_scalar($args['revision_id'])) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$results = $wpdb->get_results( 
 			$wpdb->prepare( 
-				"SELECT * FROM $wpdb->posts WHERE post_status = 'future-revision' AND ID = %d",
-				(int) $args['force_revision_id']
+				"SELECT * FROM $wpdb->posts WHERE post_type != 'revision' AND post_status != 'inherit' AND post_mime_type = 'future-revision' AND ID = %d AND (post_date_gmt <= %s OR %d = 1)",
+				(int) $args['revision_id'],
+				$time_gmt,
+				! empty( $args['force_publish'] ) ? 1 : 0
 			)
 		);
 	} else {
-		$results = $wpdb->get_results( "SELECT * FROM $wpdb->posts WHERE post_status = 'future-revision' AND post_date_gmt <= '$time_gmt' ORDER BY post_date_gmt DESC" );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$results = $wpdb->get_results( 
+			$wpdb->prepare(
+				"SELECT * FROM $wpdb->posts WHERE post_type != 'revision' AND post_status != 'inherit' AND post_mime_type = 'future-revision' AND post_date_gmt <= %s ORDER BY post_date_gmt DESC",
+				$time_gmt
+			)
+		);
 	}
+
+	$use_pp_notifications = defined('PUBLISHPRESS_VERSION') && version_compare(PUBLISHPRESS_VERSION, '4.6-beta', '>=') && rvy_get_option('use_publishpress_notifications');
 
 	if ( $results ) {
 		foreach ( $results as $row ) {
-			$published_id = rvy_post_id($row->ID);
+			$published_id = (!empty($row->comment_count)) ? $row->comment_count : rvy_post_id($row->ID);
 
 			if ( ! isset($restored_post_ids[$published_id]) ) {
 				$revised_uris []= get_permalink( $row->ID );
@@ -810,27 +1747,40 @@ function rvy_publish_scheduled_revisions($args = array()) {
 
 				$_result = rvy_apply_revision($row->ID, 'future-revision');
 				if (!$_result || is_wp_error($_result)) {
+					if (is_wp_error($_result)) {
+                        update_post_meta($row->ID, '_rvy_publication_error', $_result->get_error_message());
+                        do_action('revisionary_scheduled_publication_error', $row->ID, $_result);
+                        if (!empty($args['throw_on_error'])) {
+                            throw new RuntimeException($_result->get_error_message());
+                        }
+                    }
 					// Don't trip an error because revision may have already been published by a different site request.
 					// If not, the redirect to the published URL will indicate the current status
 					continue;
 				}
 
-				if ( ! empty( $_GET['rs_debug'] ) )
-					echo '<br />' . "publishing revision $row->ID";
+				if (defined('WP_DEBUG') && WP_DEBUG && ! empty( $_GET['rs_debug'] ) ) {		//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+					echo '<br />' . "publishing revision " . esc_html($row->ID);
+				}
 
 				$restored_post_ids[$published_id] = true;
+				delete_metadata('post', $row->ID, '_rvy_publication_error');
 				
 				$post = get_post( $published_id );
 
 				$type_obj = get_post_type_object( $post->post_type );
 				$type_caption = $type_obj->labels->singular_name;
 				
-				if ( rvy_get_option( 'publish_scheduled_notify_revisor' ) ) {
-					$title = sprintf( __('[%s] Scheduled Revision Publication Notice', 'revisionary' ), $blogname );
-					$message = sprintf( __('The scheduled revision you submitted for the %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $row->post_title ) . "\r\n\r\n";
+				if (rvy_get_option( 'publish_scheduled_notify_revisor' ) && !$use_pp_notifications && rvy_get_option('legacy_notifications')) {
+					$title = sprintf( esc_html__('[%s] %s Publication Notice', 'revisionary' ), $blogname, pp_revisions_status_label('future-revision', 'name') );
+					$message = sprintf( esc_html__('The scheduled revision you submitted for the %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $row->post_title ) . "\r\n\r\n";
+
+					if (!defined('REVISIONARY_LEGACY_MESSAGE_QUOTES')) {
+						$message = str_replace($message, '&quot;', '"', $message);
+					}
 
 					if ( ! empty($post->ID) )
-						$message .= __( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";
+						$message .= esc_html__( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";
 
 					if ( $author = new WP_User( $row->post_author ) )
 						rvy_mail( 
@@ -847,15 +1797,21 @@ function rvy_publish_scheduled_revisions($args = array()) {
 				}
 
 				// Prior to 1.3, notification was sent to author even if also revision submitter
-				if ( ( ( $post->post_author != $row->post_author ) || defined( 'RVY_LEGACY_SCHEDULED_REV_POST_AUTHOR_NOTIFY' ) ) && rvy_get_option( 'publish_scheduled_notify_author' ) ) {
-					$title = sprintf( __('[%s] Scheduled Revision Publication Notice', 'revisionary' ), $blogname );
-					$message = sprintf( __('A scheduled revision to your %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $post->post_title ) . "\r\n\r\n";
+				if ( ( ( $post->post_author != $row->post_author ) || defined( 'RVY_LEGACY_SCHEDULED_REV_POST_AUTHOR_NOTIFY' ) ) 
+				&& rvy_get_option( 'publish_scheduled_notify_author' ) && !$use_pp_notifications && rvy_get_option('legacy_notifications')
+				) {
+					$title = sprintf( esc_html__('[%s] %s Publication Notice', 'revisionary' ), $blogname, pp_revisions_status_label('future-revision', 'name') );
+					$message = sprintf( esc_html__('A scheduled revision to your %1$s "%2$s" has been published.', 'revisionary' ), $type_caption, $post->post_title ) . "\r\n\r\n";
+
+					if (!defined('REVISIONARY_LEGACY_MESSAGE_QUOTES')) {
+						$message = str_replace($message, '&quot;', '"', $message);
+					}
 
 					if ( $revisor = new WP_User( $row->post_author ) )
-						$message .= sprintf( __('It was submitted by %1$s.'), $revisor->display_name ) . "\r\n\r\n";
+						$message .= sprintf( esc_html__('It was submitted by %1$s.', 'revisionary'), $revisor->display_name ) . "\r\n\r\n";
 
 					if ( ! empty($post->ID) )
-						$message .= __( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";
+						$message .= esc_html__( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";
 				
 					if (function_exists('get_multiple_authors')) {
 						$authors = get_multiple_authors($post);
@@ -881,87 +1837,123 @@ function rvy_publish_scheduled_revisions($args = array()) {
 					}
 				}
 				
-				if ( rvy_get_option( 'publish_scheduled_notify_admin' ) ) {
-					$title = sprintf(__('[%s] Scheduled Revision Publication'), $blogname );
-					
-					$message = sprintf( __('A scheduled revision to the %1$s "%2$s" has been published.'), $type_caption, $row->post_title ) . "\r\n\r\n";
+				if ( rvy_get_option( 'publish_scheduled_notify_admin' ) && !$use_pp_notifications && rvy_get_option('legacy_notifications') ) {
 
-					if ( $author = new WP_User( $row->post_author ) )
-						$message .= sprintf( __('It was submitted by %1$s.'), $author->display_name ) . "\r\n\r\n";
-
-					if ( ! empty($post->ID) )
-						$message .= __( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";
-
-					$object_id = ( isset($post) && isset($post->ID) ) ? $post->ID : $row->ID;
-					$object_type = ( isset($post) && isset($post->post_type) ) ? $post->post_type : 'post';
-					
-
-					// if it was not stored, or cleared, use default recipients
-					$to_addresses = array();
-					
-					if ( defined('RVY_CONTENT_ROLES') && ! defined('SCOPER_DEFAULT_MONITOR_GROUPS') ) { // e-mail to Scheduled Revision Montiors metagroup if Role Scoper is activated
-						global $revisionary;
-						
-						$monitor_groups_enabled = true;
-						$revisionary->content_roles->ensure_init();
-
-						if ( $default_ids = $revisionary->content_roles->get_metagroup_members( 'Scheduled Revision Monitors' ) ) {
-							if ( $type_obj = get_post_type_object( $object_type ) ) {
-								$revisionary->skip_revision_allowance = true;
-								$cols = ( defined('COLS_ALL_RS') ) ? COLS_ALL_RS : 'all';
-								$post_publishers = $revisionary->content_roles->users_who_can( $type_obj->cap->edit_post, $object_id, array( 'cols' => $cols ) );
-								$revisionary->skip_revision_allowance = false;
-								
-								foreach ( $post_publishers as $user )
-									if ( in_array( $user->ID, $default_ids ) )
-										$to_addresses []= $user->user_email;
+					// Support workaround to prevent notification when an user of specified role created the revision
+					if (defined('REVISIONARY_LIMIT_ADMIN_NOTIFICATIONS')) {
+						global $current_user;
+			
+						$user = ($current_user->ID != $revision->post_author) ? new WP_User($revision->post_author) : $current_user;
+			
+						if ($user && !empty($user->ID)) {
+							foreach (['REVISIONARY_LIMIT_NOTIFICATION_SUBMITTER_ROLES', 'RVY_MONITOR_ROLES', 'SCOPER_MONITOR_ROLES'] as $const) {
+								if (defined($const)) {
+									// revision submitter roles for which revision publication should not trigger email notification
+									$skip_notification_revisor_roles = array_map('trim', explode(',', constant($const)));
+									break;
+								}
+							}
+			
+							if (empty($skip_notification_revisor_roles)) {
+								$skip_notification_revisor_roles = ['editor', 'administrator'];
 							}
 						}
-					} 
-					
-					if ( ! $to_addresses && ( empty($monitor_groups_enabled) || ! defined('RVY_FORCE_MONITOR_GROUPS') ) ) {  // if RS/PP are not active, monitor groups have been disabled or no monitor group members can publish this post...
-						$use_wp_roles = ( defined( 'SCOPER_MONITOR_ROLES' ) ) ? SCOPER_MONITOR_ROLES : 'administrator,editor';
-						
-						$use_wp_roles = str_replace( ' ', '', $use_wp_roles );
-						$use_wp_roles = explode( ',', $use_wp_roles );
-						
-						$recipient_ids = array();
 
-						foreach ( $use_wp_roles as $role_name ) {
-							$search = new WP_User_Query( "search=&fields=id&role=$role_name" );
-							$recipient_ids = array_merge( $recipient_ids, $search->results );
+						if (!empty($skip_notification_revisor_roles) && array_intersect($user->roles, $skip_notification_revisor_roles)) {
+							$skip_notification = true;
+						}
+					}
+					
+					if (empty($skip_notification)) {
+						$title = sprintf(esc_html__('[%s] %s Publication', 'revisionary'), $blogname, pp_revisions_status_label('future-revision', 'name') );
+						
+						$message = sprintf( esc_html__('A scheduled revision to the %1$s "%2$s" has been published.', 'revisionary'), $type_caption, $row->post_title ) . "\r\n\r\n";
+	
+						if (!defined('REVISIONARY_LEGACY_MESSAGE_QUOTES')) {
+							$message = str_replace($message, '&quot;', '"', $message);
+						}
+
+						if ( $author = new WP_User( $row->post_author ) )
+							$message .= sprintf( esc_html__('It was submitted by %1$s.', 'revisionary'), $author->display_name ) . "\r\n\r\n";
+	
+						if ( ! empty($post->ID) )
+							$message .= esc_html__( 'View it online: ', 'revisionary' ) . $published_url . "\r\n";
+	
+						$object_id = ( isset($post) && isset($post->ID) ) ? $post->ID : $row->ID;
+						$object_type = ( isset($post) && isset($post->post_type) ) ? $post->post_type : 'post';
+						
+	
+						// if it was not stored, or cleared, use default recipients
+						$to_addresses = array();
+						
+						do_action('presspermit_init_rvy_interface');
+
+						if ( defined('RVY_CONTENT_ROLES') && ! defined('SCOPER_DEFAULT_MONITOR_GROUPS') && ! defined('REVISIONARY_LIMIT_ADMIN_NOTIFICATIONS') ) { // e-mail to Scheduled Revision Montiors metagroup if Role Scoper is activated
+							global $revisionary;
+							
+							$monitor_groups_enabled = true;
+							$revisionary->content_roles->ensure_init();
+	
+							if ( $default_ids = $revisionary->content_roles->get_metagroup_members( 'Scheduled Revision Monitors' ) ) {
+								$cols = ( defined('COLS_ALL_RS') ) ? COLS_ALL_RS : 'all';
+
+								$post_publishers = $revisionary->content_roles->users_who_can('edit_post', $object_id, array( 'cols' => $cols ) );
+								
+								foreach ($post_publishers as $user) {
+									if (in_array($user->ID, $default_ids, true)) {
+										$to_addresses []= $user->user_email;
+									}
+								}
+							}
+						} 
+						
+						if ( ! $to_addresses && ( empty($monitor_groups_enabled) || ! defined('RVY_FORCE_MONITOR_GROUPS') ) ) {  // if RS/PP are not active, monitor groups have been disabled or no monitor group members can publish this post...
+							if ( defined( 'SCOPER_MONITOR_ROLES' ) ) {
+								$use_wp_roles = SCOPER_MONITOR_ROLES;
+							} else {
+								$use_wp_roles = (defined('RVY_MONITOR_ROLES')) ? RVY_MONITOR_ROLES : 'administrator,editor';
+							}
+	
+							$use_wp_roles = str_replace( ' ', '', $use_wp_roles );
+							$use_wp_roles = explode( ',', $use_wp_roles );
+							
+							$recipient_ids = array();
+	
+							foreach ( $use_wp_roles as $role_name ) {
+								$search = new WP_User_Query( "search=&fields=id&role=$role_name" );
+								$recipient_ids = array_merge( $recipient_ids, $search->results );
+							}
+							
+							foreach ( $recipient_ids as $userid ) {
+								$user = new WP_User($userid);
+								$to_addresses []= $user->user_email;
+							}
 						}
 						
-						foreach ( $recipient_ids as $userid ) {
-							$user = new WP_User($userid);
-							$to_addresses []= $user->user_email;
+						if ( defined( 'RVY_NOTIFY_SUPER_ADMIN' ) && is_multisite() ) {
+							$super_admin_logins = get_super_admins();
+							foreach( $super_admin_logins as $user_login ) {
+								if ( $super = new WP_User($user_login) )
+									$to_addresses []= $super->user_email;
+							}
 						}
-					}
-					
-					if ( defined( 'RVY_NOTIFY_SUPER_ADMIN' ) && is_multisite() ) {
-						$super_admin_logins = get_super_admins();
-						foreach( $super_admin_logins as $user_login ) {
-							if ( $super = new WP_User($user_login) )
-								$to_addresses []= $super->user_email;
+						
+						$to_addresses = array_unique( $to_addresses );
+						
+						foreach ( $to_addresses as $address ) {
+							rvy_mail( 
+								$address, 
+								$title, 
+								$message, 
+								[
+									'revision_id' => $row->ID, 
+									'post_id' => $published_id, 
+									'notification_type' => 'publish-scheduled', 
+									'notification_class' => 'publish_scheduled_notify_admin'
+								]
+							);
 						}
-					}
-					
-					$to_addresses = array_unique( $to_addresses );
-					
-					//dump($to_addresses);
-					
-					foreach ( $to_addresses as $address )
-						rvy_mail( 
-							$address, 
-							$title, 
-							$message, 
-							[
-								'revision_id' => $row->ID, 
-								'post_id' => $published_id, 
-								'notification_type' => 'publish-scheduled', 
-								'notification_class' => 'publish_scheduled_notify_admin'
-							]
-						);
+					} // endif skip_notification
 				}
 				
 				
@@ -972,27 +1964,87 @@ function rvy_publish_scheduled_revisions($args = array()) {
 		
 		if ( $skip_revision_ids ) {
 			// if more than one scheduled revision was not yet published, convert the older ones to regular revisions
-			$id_clause = "AND ID IN ('" . implode( "','", array_keys($skip_revision_ids) ) . "')";
-			$wpdb->query( "UPDATE $wpdb->posts SET post_type = 'revision', post_status = 'inherit' WHERE post_status = 'future-revision' $id_clause" );
+			$id_clause = "AND ID IN ('" 
+							. implode("','", 
+								array_map('intval', array_keys($skip_revision_ids))
+								) 
+						. "')";
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->query( "UPDATE $wpdb->posts SET post_type = 'revision', post_status = 'inherit' WHERE post_mime_type = 'future-revision' $id_clause" );
 		}
 	}
 
-	rvy_update_next_publish_date();
-	
+	if (rvy_get_option('legacy_scheduled_publication')) {
+		rvy_update_next_publish_date();
+	}
+
 	// if this was initiated by an asynchronous remote call, we're done.
-	if ( ! empty( $_GET['action']) && ( 'publish_scheduled_revisions' == $_GET['action'] ) ) {
+	if ( ! empty( $_GET['action']) && ( 'publish_scheduled_revisions' == $_GET['action'] ) ) {	//phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		exit( 0 );
-	} elseif ( in_array( $_SERVER['REQUEST_URI'], $revised_uris ) ) {
-		wp_redirect( $_SERVER['REQUEST_URI'] );  // if one of the revised pages is being accessed now, redirect back so revision is published on first access
+	} elseif (!empty($_SERVER['REQUEST_URI'])) {
+		if ( in_array( esc_url_raw(wp_unslash($_SERVER['REQUEST_URI'])), $revised_uris, true ) ) {
+			wp_safe_redirect( esc_url(esc_url_raw(wp_unslash($_SERVER['REQUEST_URI']))) );  // if one of the revised pages is being accessed now, redirect back so revision is published on first access
+			exit;
+		}
 	}
 }
 
-function rvy_update_next_publish_date() {
-	global $wpdb;
+/** Cancel outstanding triggers without removing scheduler history. */
+function rvy_clear_revision_publication_events( $revision_id ) {
+	$revision_id = (int) $revision_id;
+	if ( ! $revision_id ) return;
+
+	// Clear both trigger types so an option change or previous migration cannot leave a duplicate publication event.
+	wp_clear_scheduled_hook( 'publish_revision_rvy', [$revision_id] );
+	wp_clear_scheduled_hook( 'publish_revision_rvy', ['revision_id' => $revision_id] );
+	if ( function_exists( 'as_unschedule_all_actions' ) ) {
+		as_unschedule_all_actions( 'publish_revision_rvy_action_scheduler', [$revision_id], 'revisionary' );
+		as_unschedule_all_actions( 'publish_revision_rvy_action_scheduler', ['revision_id' => $revision_id], 'revisionary' );
+	}
+
+}
+
+function rvy_reschedule_revision_publication( $revision_id, $post_date_gmt = '' ) {
+	$revision_id = (int) $revision_id;
+	if ( ! $revision_id ) return false;
+
+	if ( ! $post_date_gmt ) {
+		$post_date_gmt = get_post_field( 'post_date_gmt', $revision_id );
+	}
+	$timestamp = strtotime( $post_date_gmt . ' UTC' );
+	if ( ! $timestamp ) return false;
+
+	rvy_clear_revision_publication_events( $revision_id );
+
+	if ( rvy_use_wp_cron_for_revision_publication() ) {
+		return wp_schedule_single_event( $timestamp, 'publish_revision_rvy', [$revision_id] );
+	}
+
+	if ( ! function_exists( 'as_schedule_single_action' ) ) return false;
+
+	return as_schedule_single_action(
+		$timestamp,
+		'publish_revision_rvy_action_scheduler',
+		[$revision_id],
+		'revisionary',
+		true
+	);
+}
+
+function rvy_update_next_publish_date($args = []) {
+	global $wpdb, $wp_version;
 	
-	if ( $next_publish_date_gmt = $wpdb->get_var( "SELECT post_date_gmt FROM $wpdb->posts WHERE post_status = 'future-revision' ORDER BY post_date_gmt ASC LIMIT 1" ) ) {
-		// wp_schedule_single_event( strtotime( $next_publish_date_gmt ), 'publish_revision_rvy' );  // @todo: wp_cron testing
-	} else {
+	if ($args && !empty($args['revision_id'])) {
+		if ($revision = get_post($args['revision_id'])) {
+			rvy_reschedule_revision_publication( $revision->ID, $revision->post_date_gmt );
+		}
+	}
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$next_publish_date_gmt = $wpdb->get_var( "SELECT post_date_gmt FROM $wpdb->posts WHERE post_mime_type = 'future-revision' ORDER BY post_date_gmt ASC LIMIT 1" );
+
+	if (! $next_publish_date_gmt ) {
 		$next_publish_date_gmt = '2035-01-01 00:00:00';
 	}
 
@@ -1006,6 +2058,8 @@ function rvy_review_revision( $revision_id ) {
 		if ( ! $revision->post_content_filtered ) {
 			if ( $post = get_post( $revision->post_parent ) ) {
 				global $wpdb;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 				$wpdb->update( $wpdb->posts, array( 'post_content_filtered' => $post->post_content_filtered ), array( 'ID' => $revision_id ) );
 			}
 		}
@@ -1015,14 +2069,17 @@ function rvy_review_revision( $revision_id ) {
 function rvy_delete_past_revisions($post_id) {
 	global $wpdb;
 
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	$revision_ids = $wpdb->get_col($wpdb->prepare("SELECT * FROM $wpdb->posts WHERE post_type = 'revision' AND post_status = 'inherit' AND post_parent = %d", $post_id));
 
 	// delete any associated "inherit" copies that were generated due to revision editing
 	foreach($revision_ids as $_revision_id) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->delete($wpdb->postmeta, array('post_id' => $_revision_id));
 	}
 
 	if ($revision_ids) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->delete($wpdb->posts, array('post_type' => 'revision', 'post_status' => 'inherit', 'post_parent' => $post_id));
 	}
 }
@@ -1052,6 +2109,8 @@ function rvy_format_content( $content, $content_filtered, $post_id, $args = arra
 			
 			if ( $update_db ) {
 				global $wpdb;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 				$wpdb->update( $wpdb->posts, array( 'post_content' => $formatted_content, 'post_content_filtered' => $content_filtered ), array( 'ID' => $post_id ) );
 			}
 		}
@@ -1062,43 +2121,88 @@ function rvy_format_content( $content, $content_filtered, $post_id, $args = arra
 	return $formatted_content;
 }
 
-function revisionary_copy_terms( $from_post_id, $to_post_id, $mirror_empty = false ) {
+
+function rvy_update_post($postarr = []) {
 	global $wpdb;
-
-	if ( ! $to_post_id )
-		return;
 	
-	//if (false===$skip_taxonomies) { @todo: $args
-		$skip_taxonomies = array();	
-	//}
-
-	if ($skip_taxonomies = apply_filters('revisionary_skip_taxonomies', $skip_taxonomies, $from_post_id, $to_post_id)) {
-		$tx_join = "INNER JOIN $wpdb->term_taxonomy AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id ";
-		$tx_where = "tt.taxonomy NOT IN ('" . implode("','", array_map('sanitize_key', array_filter($skip_taxonomies))) . "') AND ";
-	} else {
-		$tx_join = '';
-		$tx_where = '';
+	if ( is_object( $postarr ) ) {
+		// Non-escaped post was passed.
+		$postarr = get_object_vars( $postarr );
+		$postarr = wp_slash( $postarr );
 	}
 
-	if ( $_post = $wpdb->get_row( "SELECT * FROM $wpdb->posts WHERE ID = '$from_post_id'" ) ) {
-		$source_terms = $wpdb->get_col( "SELECT term_taxonomy_id FROM $wpdb->term_relationships AS tr {$tx_join}WHERE {$tx_where}tr.object_id = '$from_post_id'" );
+	// First, get all of the original fields.
+	$post = get_post( $postarr['ID'], ARRAY_A );
 
-		$target_terms = $wpdb->get_col( "SELECT term_taxonomy_id FROM $wpdb->term_relationships AS tr {$tx_join}WHERE {$tx_where}tr.object_id = '$to_post_id'" );
+	if ( is_null( $post ) ) {
+		return 0;
+	}
 
-		if ( $add_terms = array_diff($source_terms, $target_terms) ) {
-			// todo: single query
-			foreach($add_terms as $tt_id) {
-				$wpdb->query("INSERT INTO $wpdb->term_relationships (object_id, term_taxonomy_id) VALUES ('$to_post_id', '$tt_id')");
+	// Escape data pulled from DB.
+	$post = wp_slash( $post );
+
+	// Merge old and new fields with new fields overwriting old ones.
+	$postarr = sanitize_post( array_merge( $post, $postarr ), 'db' );
+
+	// Get the post ID and GUID.
+	$post_before = get_post( $postarr['ID'] );
+
+	if ( empty( $postarr['ID'] ) || is_null( $post_before ) ) {
+		return 0;
+	}
+
+	$data = array_intersect_key(
+		$postarr, 
+		array_fill_keys(['post_author', 'post_date', 'post_date_gmt', 'post_content', 'post_content_filtered', 'post_title', 'post_excerpt', 'comment_status', 'post_password', 'pinged', 'menu_order', 'post_mime_type'], true)
+	);
+
+	if (!class_exists('WPCom_Markdown') || defined('RVY_DISABLE_MARKDOWN_WORKAROUND')) {
+		unset($data['post_content_filtered']);
+	}
+
+	$data['guid'] = get_post_field( 'guid', $postarr['ID'] );
+
+	$data['post_type'] = (empty( $postarr['post_type'] )) ? 'post' : $postarr['post_type'];
+
+	$data['post_status'] = (empty( $postarr['post_status'] )) 
+	? apply_filters('revisionary_post_revision_status', 'draft', 'draft-revision', $postarr['ID'])
+	: $postarr['post_status'];
+
+	$data['post_modified']     = current_time( 'mysql' );
+	$data['post_modified_gmt'] = current_time( 'mysql', 1 );
+
+	$data['ping_status'] = empty( $postarr['ping_status'] ) ? get_default_comment_status( $data['post_type'], 'pingback' ) : $postarr['ping_status'];
+	$data['to_ping'] = sanitize_trackback_urls( $postarr['to_ping'] );
+
+	$data['post_parent'] = (int) $postarr['post_parent'];
+
+	// For an update, don't modify the post_name if it wasn't supplied as an argument.
+	$data['post_name'] = (!isset( $postarr['post_name'] ) ) ? $post_before->post_name : $postarr['post_name'];
+	$data['post_name'] = wp_unique_post_slug( $data['post_name'], $postarr['ID'], $data['post_status'], $data['post_type'], $data['post_parent'] );
+
+	$emoji_fields = array( 'post_title', 'post_content', 'post_excerpt' );
+
+	foreach ( $emoji_fields as $emoji_field ) {
+		if ( isset( $data[ $emoji_field ] ) ) {
+			$charset = $wpdb->get_col_charset( $wpdb->posts, $emoji_field );
+
+			if ( 'utf8' === $charset ) {
+				$data[ $emoji_field ] = wp_encode_emoji( $data[ $emoji_field ] );
 			}
 		}
-		
-		if ($source_terms || ($mirror_empty && !defined('FL_BUILDER_VERSION'))) {
-			if ( $delete_terms = array_diff($target_terms, $source_terms) ) {
-				// todo: single query
-				foreach($delete_terms as $tt_id) {
-					$wpdb->query("DELETE FROM $wpdb->term_relationships WHERE object_id = '$to_post_id' AND term_taxonomy_id = '$tt_id'");
-				}
-			}
-		}
-	}	
+	}
+
+	$data  = wp_unslash( $data );
+	$where = array( 'ID' => $postarr['ID'] );
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	if ( false === $wpdb->update( $wpdb->posts, $data, $where ) ) {
+		return 0;
+	}
+
+	clean_post_cache( $postarr['ID'] );
+
+	$post = get_post( $postarr['ID'] );
+
+	return $postarr['ID'];
 }

@@ -1,610 +1,487 @@
 <?php
+defined('ABSPATH') || exit;
+
 /**
  * @package     PublishPress\Revisions\RevisionaryAdmin
  * @author      PublishPress <help@publishpress.com>
- * @copyright   Copyright (c) 2019 PublishPress. All rights reserved.
+ * @copyright   Copyright (c) 2026 PublishPress. All rights reserved.
  * @license     GPLv2 or later
  * @since       1.0.0
+ *
+ * Scripts and filter / action handlers applicable for all wp-admin URLs
+ *
+ * Selectively load other classes based on URL
  */
 
-// @todo: separate out functions specific to Classic Editor
-
-if( basename(__FILE__) == basename($_SERVER['SCRIPT_FILENAME']) )
+if( isset($_SERVER['SCRIPT_FILENAME']) && (basename(__FILE__) == basename(esc_url_raw(wp_unslash($_SERVER['SCRIPT_FILENAME'])))) )
 	die();
 
-$wp_content = ( is_ssl() || ( is_admin() && defined('FORCE_SSL_ADMIN') && FORCE_SSL_ADMIN ) ) ? str_replace( 'http:', 'https:', WP_CONTENT_URL ) : WP_CONTENT_URL;
-define ('RVY_URLPATH', $wp_content . '/plugins/' . RVY_FOLDER);
+define ('RVY_URLPATH', plugins_url('', REVISIONARY_FILE));
 
 class RevisionaryAdmin
 {
-	var $revision_save_in_progress;
-	var $post_revision_count = array();
-	var $hide_quickedit = array();
-	var $trashed_revisions;
-
 	function __construct() {
 		global $pagenow, $post;
 
-		$script_name = $_SERVER['SCRIPT_NAME'];
-		$request_uri = $_SERVER['REQUEST_URI'];
-		
-		add_action('admin_head', array(&$this, 'admin_head'));
-		add_action('admin_enqueue_scripts', array(&$this, 'admin_scripts'));
+		$script_name = (isset($_SERVER['SCRIPT_NAME'])) ? esc_url_raw(wp_unslash($_SERVER['SCRIPT_NAME'])) : '';
+
+		add_action('admin_head', [$this, 'admin_head']);
+		add_filter('admin_title', [$this, 'fltAdminTitle'], 10, 2);
+		add_filter('admin_body_class', [$this, 'fltAdminBodyClass'], 20);
+		add_action('admin_enqueue_scripts', [$this, 'admin_scripts']);
+		add_action('revisionary_admin_footer', [$this, 'publishpressFooter']);
+
+		add_action('admin_print_scripts', [$this, 'hideAdminMenuToolbar'], 50);
 
 		if ( ! defined('XMLRPC_REQUEST') && ! strpos($script_name, 'p-admin/async-upload.php' ) ) {
-			global $blog_id;
-			if ( RVY_NETWORK && ( 1 == $blog_id ) ) {
+			if ( RVY_NETWORK && ( is_main_site() ) ) {
 				require_once( dirname(__FILE__).'/admin_lib-mu_rvy.php' );
-				add_action('admin_menu', 'rvy_mu_site_menu', 15 );
+				add_action('revisionary_menu', 'rvy_mu_site_menu');
 			}
-			
-			add_action('admin_menu', array(&$this,'build_menu'));
-			
+
+			add_action('admin_menu', [$this, 'build_menu']);
+
 			if ( strpos($script_name, 'p-admin/plugins.php') ) {
-				add_filter( 'plugin_row_meta', array(&$this, 'flt_plugin_action_links'), 10, 2 );
+				add_filter( 'plugin_row_meta', [$this, 'flt_plugin_action_links'], 10, 2 );
 			}
 		}
 
-		add_action('admin_footer-edit.php', array(&$this, 'act_hide_quickedit') );
-		add_action('admin_footer-edit-pages.php', array(&$this, 'act_hide_quickedit') );
-
-		add_action('admin_head', array(&$this, 'add_editor_ui') );
-		add_action('admin_head', array(&$this, 'act_hide_admin_divs') );
-		
-		if ( ! ( defined( 'SCOPER_VERSION' ) || defined( 'PP_VERSION' ) || defined( 'PPCE_VERSION' ) ) || defined( 'USE_RVY_RIGHTNOW' ) ) {
-			require_once( 'admin-dashboard_rvy.php' );
-		}
-		
-		// log this action so we know when to ignore the save_post action
-		add_action('inherit_revision', array(&$this, 'act_log_revision_save') );
-
-		add_filter('pre_post_status', array(&$this, 'flt_detect_revision_save'), 50 );
-	
-		if ( rvy_get_option( 'pending_revisions' ) ) {
-			if ( strpos( $script_name, 'p-admin/edit.php') 
-			|| strpos( $script_name, 'p-admin/edit-pages.php')
-			|| ( strpos( $script_name, 'p-admin/post.php') )
-			|| ( strpos( $script_name, 'p-admin/page.php') )
-			|| false !== strpos( urldecode($request_uri), 'admin.php?page=rvy-revisions')
-			|| false !== strpos( urldecode($_SERVER['REQUEST_URI']), 'admin.php?page=revisionary-q')
-			) {
-
-				if ( false === strpos( urldecode($_SERVER['REQUEST_URI']), 'admin.php?page=revisionary-q') ) {
-					add_filter( 'the_title', array(&$this, 'flt_post_title'), 10, 2 );
-				}
-
-				add_filter( 'get_delete_post_link', array(&$this, 'flt_delete_post_link'), 10, 2 );
+		add_action('init', function() { // late execution avoids clash with autoloaders in other plugins
+			if (get_option('revisionary_activation')) {
+				delete_option('revisionary_activation');
+				wp_safe_redirect(admin_url("admin.php?page=revisionary-archive"));
+				exit;
 			}
-		}
-
-		if ( rvy_get_option( 'pending_revisions' ) || rvy_get_option( 'scheduled_revisions' ) ) {
-			if ('revision.php' == $pagenow) {
-				require_once( dirname(__FILE__).'/history_rvy.php' );
-				new RevisionaryHistory();
-			}
-		}
-
-		if ( rvy_get_option( 'scheduled_revisions' ) ) {
-			add_filter( 'dashboard_recent_posts_query_args', array(&$this, 'flt_dashboard_recent_posts_query_args' ) );
-		}
+		});
 
 		// ===== Special early exit if this is a plugin install script
 		if ( strpos($script_name, 'p-admin/plugins.php') || strpos($script_name, 'p-admin/plugin-install.php') || strpos($script_name, 'p-admin/plugin-editor.php') ) {
-			if (strpos($script_name, 'p-admin/plugin-install.php') && !empty($_SERVER['HTTP_REFERER']) && strpos($_SERVER['HTTP_REFERER'], '=rvy')) {
+			if (strpos($script_name, 'p-admin/plugin-install.php') && !empty($_SERVER['HTTP_REFERER']) && strpos(esc_url_raw(wp_unslash($_SERVER['HTTP_REFERER'])), '=rvy')) {
 				add_action('admin_print_scripts', function(){
 					echo '<style type="text/css">#plugin_update_from_iframe {display:none;}</style>';
 				});
 			}
-			
+
 			return; // no further filtering on WP plugin maintenance scripts
 		}
 
-		// low-level filtering for miscellaneous admin operations which are not well supported by the WP API
-		$hardway_uris = array(
-		'p-admin/index.php',		'p-admin/revision.php',		'admin.php?page=rvy-revisions', 'admin.php?page=revisionary-q',
-		'p-admin/post.php', 		'p-admin/post-new.php', 		'p-admin/page.php', 		'p-admin/page-new.php', 
-		'p-admin/link-manager.php', 'p-admin/edit.php', 			'p-admin/edit-pages.php', 	'p-admin/edit-comments.php', 
-		'p-admin/categories.php', 	'p-admin/link-category.php', 	'p-admin/edit-link-categories.php', 'p-admin/upload.php',
-		'p-admin/edit-tags.php', 	'p-admin/profile.php',			'p-admin/link-add.php',	'p-admin/admin-ajax.php' );
-
-		$hardway_uris = apply_filters('rvy_admin_hardway_uris', $hardway_uris);
-
-		$uri = urldecode($request_uri);
-		foreach ( $hardway_uris as $uri_sub ) {	// index.php can only be detected by index.php, but 3rd party-defined hooks may include arguments only present in REQUEST_URI
-			if ( defined('XMLRPC_REQUEST') || strpos($script_name, $uri_sub) || strpos($uri, $uri_sub) ) {
-				require_once(RVY_ABSPATH . '/hardway/hardway-admin_rvy.php');
-				break;
-			}
-		}
-		
-		if ( strpos( $request_uri, 'edit.php' ) ) {
-			if ( ! empty($_REQUEST['revision_submitted']) && ! empty($_REQUEST['post_id']) ) {
-				add_action( 'admin_menu', array( &$this, 'handle_submission_redirect' ) );
+		if (in_array($pagenow, array('post.php', 'post-new.php'), true)) {
+			if (empty($post)) {
+				$post = get_post(rvy_detect_post_id());		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			}
 			
-			add_filter( 'get_post_time', array(&$this, 'flt_get_post_time'), 10, 3 );
+			add_action('wp_loaded', function() {
+				global $post;
 
-			if ( ! empty( $_REQUEST['revision_action'] ) ) {
-				add_action( 'all_admin_notices', array( &$this, 'revision_action_notice' ) );
-			}
-		}
-
-		add_action( 'post_submitbox_start', array( &$this, 'pending_rev_checkbox' ) );
-		add_action( 'post_submitbox_misc_actions', array( &$this, 'publish_metabox_time_display' ) );
-
-		add_action('admin_enqueue_scripts', [$this, 'fltAdminPostsListing'], 50);  // 'the_posts' filter is not applied on edit.php for hierarchical types
-
-		add_filter( 'page_row_actions', array($this, 'revisions_row_action_link' ) );
-		add_filter( 'post_row_actions', array($this, 'revisions_row_action_link' ) );
-
-		if (!empty($_REQUEST['post_status']) && ('trash' == $_REQUEST['post_status'])) {
-			add_filter('display_post_states', [$this, 'fltTrashedPostState'], 20, 2 );
-			add_filter('get_comments_number', [$this, 'fltCommentsNumber'], 20, 2);
-		}
-
-		if ( in_array( $pagenow, array( 'plugins.php', 'plugin-install.php' ) ) ) {
-			require_once( dirname(__FILE__).'/admin-plugins_rvy.php' );
-			$rvy_plugin_admin = new Rvy_Plugin_Admin();
-		}
-
-		add_action('admin_menu', [$this, 'actSettingsPageMaybeRedirect'], 999);
-	}
-
-	public function fltAdminPostsListing() {
-		global $wpdb, $wp_query, $typenow;
-
-		$listed_ids = array();
-
-		if ( ! empty( $wp_query->posts ) ) {
-			foreach ($wp_query->posts as $row) {
-				$listed_ids[] = $row->ID;
-			}	
-		}
-
-		if ($listed_ids) {
-			$id_csv = implode("','", $listed_ids);
-			$results = $wpdb->get_results("SELECT comment_count AS published_post, COUNT(comment_count) AS num_revisions FROM $wpdb->posts WHERE comment_count IN('$id_csv') GROUP BY comment_count");
-			
-			foreach($results as $row) {
-				$this->post_revision_count[$row->published_post] = $row->num_revisions;
-			}
-		}
-
-		static $can_edit_published;
-		static $can_edit_others;
-		static $listed_post_statuses;
-
-		if (is_null($can_edit_others) && ! empty( $wp_query->posts ) ) {
-			if (!$type_obj = get_post_type_object($typenow)) {
-				$limit_quickedit = false;
-				return;
-			}
-	
-			$can_edit_others = agp_user_can($type_obj->cap->edit_others_posts, 0, '', array('skip_revision_allowance' => true));
-
-			$can_edit_published = isset($type_obj->cap->edit_published_posts) && agp_user_can($type_obj->cap->edit_published_posts, 0, '', array('skip_revision_allowance' => true));
-			
-			if (!$can_edit_others || !$can_edit_published) {
-				$listed_post_statuses = array();
-				$ids = array();
-				foreach ($wp_query->posts as $row) {
-					$ids []= $row->ID;
+				if (empty($post)) {
+					$post = get_post(rvy_detect_post_id());		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 				}
 
-				$id_csv = implode("','", $ids);
-				$results = $wpdb->get_results("SELECT ID, post_status FROM $wpdb->posts WHERE ID IN ('$id_csv')");
-				foreach($results as $row ) {
-					$listed_post_statuses[$row->ID] = $row->post_status;
-				}
-			}
-		}
-		
-		if ($can_edit_others && $can_edit_published) {
-			return;
-		}
+				if ($post && rvy_is_supported_post_type($post->post_type)) {
+					// only apply revisionary UI for currently published or scheduled posts
+					if (!rvy_in_revision_workflow($post) && (in_array($post->post_status, rvy_filtered_statuses(), true) || ('future' == $post->post_status))) {
+						require_once( dirname(__FILE__).'/filters-admin-ui-item_rvy.php' );
+						new RevisionaryPostEditorMetaboxes();
 
-		$published_stati = get_post_stati(array('public' => true, 'private' => true), 'names', 'OR');
+					} elseif (rvy_in_revision_workflow($post)) {
+						add_action('the_post', array($this, 'limitRevisionEditorUI'));
 
-		if (!empty($wp_query->posts)) {
-			foreach ($wp_query->posts as $row) {
-				if (in_array($listed_post_statuses[$row->ID], $published_stati)) {
-					if (!$can_edit_published || (!$can_edit_others && !rvy_is_post_author($row))) {
-						$this->hide_quickedit []= $row->ID;
+						require_once( dirname(__FILE__).'/edit-revision-ui_rvy.php' );
+						new RevisionaryEditRevisionUI();
+
+						if (\PublishPress\Revisions\Utils::isBlockEditorActive($post->post_type)) {
+							require_once( dirname(__FILE__).'/edit-revision-block-ui_rvy.php' );
+							new RevisionaryEditRevisionBlockUI();
+						} else {
+							if (!rvy_status_revisions_active($post->post_type)) {
+								require_once( dirname(__FILE__).'/edit-revision-classic-ui_rvy.php' );
+								new RevisionaryEditRevisionClassicUI();
+							}
+						}
 					}
 				}
-			}
-		}
-	}
-
-	private function logTrashedRevisions() {
-		global $wpdb, $wp_query;
-			
-		if (!empty($wp_query) && !empty($wp_query->posts)) {
-			$listed_ids = [];
-			
-			foreach($wp_query->posts AS $row) {
-				$listed_ids []= $row->ID;
-			}
-
-			$listed_post_csv = implode("','", $listed_ids);
-			$this->trashed_revisions = $wpdb->get_col("SELECT post_id FROM $wpdb->postmeta WHERE meta_key = '_rvy_base_post_id' AND post_id IN ('$listed_post_csv')");
-		} else {
-			$this->trashed_revisions = [];
-		}
-	}
-
-	/**
-	 * Adds "Pending Revision" or "Scheduled Revision" to the list of display states for trashed revisions in the Posts list table.
-	 *
-	 * @param array   $post_states An array of post display states.
-	 * @param WP_Post $post        The current post object.
-	 * @return array Filtered array of post display states.
-	 */
-	public function fltTrashedPostState($post_states, $post) {
-		if (!$post->comment_count) { // revisions buffer base post id to comment_count column for perf
-			return $post_states;
+			}, 100);
 		}
 
-		if (!isset($this->trashed_revisions)) {
-			$this->logTrashedRevisions();
+		if ( ! ( defined( 'SCOPER_VERSION' ) || defined( 'PP_VERSION' ) || defined( 'PPCE_VERSION' ) ) || defined( 'USE_RVY_RIGHTNOW' ) ) {
+			add_filter('dashboard_glance_items', [$this, 'fltDashboardGlanceItems']);
 		}
 
-		if (in_array($post->ID, $this->trashed_revisions)) {		
-			if ($orig_revision_status = get_post_meta($post->ID, '_wp_trash_meta_status', true)) {
-				if ($status_obj = get_post_status_object($orig_revision_status)) {
-					$post_states['rvy_revision'] = $status_obj->label;
+		if ('revision.php' == $pagenow) {
+			require_once( dirname(__FILE__).'/history_rvy.php' );
+			new RevisionaryHistory();
+		}
+
+		if ( rvy_get_option( 'scheduled_revisions' ) ) {
+			add_filter('dashboard_recent_posts_query_args', [$this, 'flt_dashboard_recent_posts_query_args']);
+		}
+
+		if (!empty($_REQUEST['page']) && ('cms-tpv-page-page' == $_REQUEST['page'])) {						//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			add_action('pre_get_posts', [$this, 'cmstpv_compat_get_posts']);
+		}
+
+		add_filter('presspermit_status_control_scripts', [$this, 'fltDisableStatusControlScripts']);
+
+		add_filter('cme_plugin_capabilities', [$this, 'fltPublishPressCapsSection']);
+		add_filter('cme_capability_descriptions', [$this, 'fltCapDescriptions']);
+
+        // Don't allow plugin name to be translated on Plugins screen
+        if ('plugins.php' == $pagenow) {
+            add_filter(
+                'gettext', 
+                function($translation, $text, $domain) {
+                    if ('PublishPress Revisions Free' == $text) {
+                        return 'PublishPress Revisions Free';
+                    }
+
+                    return $translation;
+                }, 50, 3
+            );
+            
+            // @todo: Ideally, WordPress would provide a post-translation filter to eliminate the need for gettext filtering.
+			// @phpcs:ignore Squiz.PHP.CommentedOutCode.Found
+            /* 
+            add_filter(
+                'plugins_list', 
+                function($plugins) {
+                    $plugin_dir = trailingslashit(str_replace('\\', '/', WP_PLUGIN_DIR));
+                    $plugin_relpath = str_replace($plugin_dir, '', str_replace('\\', '/', PUBLISHPRESS_STATUSES_FILE));
+
+                    if (isset($plugins['all'][$plugin_relpath])) {
+                        $plugins['all'][$plugin_relpath]['Name'] = 'PublishPress Revisions Free';
+						$plugins['all'][$plugin_relpath]['Title'] = 'PublishPress Revisions Free';
+                        $plugins['all'][$plugin_relpath]['AuthorName'] = 'PublishPress';
+                    }
+                    return $plugins;
+                }, 50
+            );
+            */
+        }
+
+		add_filter('relevanssi_where', [$this, 'ftlRelevanssiWhere']);
+
+		add_action('init', function() { // late execution avoids clash with autoloaders in other plugins
+			global $pagenow;
+
+			$is_review_screen = (
+			('admin.php' == $pagenow)
+			&& isset($_GET['page']) 																		//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				&& in_array($_GET['page'], ['revisionary-q', 'revisionary-settings'], true) //phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			);
+
+			$is_review_ajax = (
+				wp_doing_ajax()
+				&& !empty($_REQUEST['action']) //phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				&& ('revisionary_action' === sanitize_key($_REQUEST['action'])) //phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			);
+
+			if (($is_review_screen || $is_review_ajax) && !defined('PUBLISHPRESS_REVISIONS_PRO_VERSION')) {
+				if (!class_exists('\PublishPress\WordPressReviews\ReviewsController')) {
+					include_once RVY_ABSPATH . '/lib/vendor/publishpress/wordpress-reviews/ReviewsController.php';
+				}
+
+				if (class_exists('\PublishPress\WordPressReviews\ReviewsController')) {
+					$reviews = new \PublishPress\WordPressReviews\ReviewsController(
+						'revisionary',
+						'PublishPress Revisions',
+						plugin_dir_url(REVISIONARY_FILE) . 'common/img/revisions-wp-logo.jpg'
+					);
+		
+					add_filter('publishpress_wp_reviews_display_banner_revisionary', [$this, 'shouldDisplayBanner']);
+		
+					$reviews->init();
 				}
 			}
+		});
 
-			if (!isset($post_states['rvy_revision'])) {
-				$post_states['rvy_revision'] = __('Pending Revision', 'revisionary');
+		// Planner Notifications integration
+		add_filter('posts_clauses_request', [$this, 'fltPostsClauses'], 50, 2);
+
+		// Ensure copied posts and revisions with empty title, content and excerpt can still be trashed
+		add_filter('wp_insert_post_empty_content', [$this, 'maybeDisregardEmptyContent'], 10, 2);
+	}
+
+	function maybeDisregardEmptyContent($empty, $postarr) {
+		if (!empty($postarr['post_status']) && ('trash' == $postarr['post_status'])) {
+			$empty = false;
+		}
+
+		return $empty;
+	}
+
+	function fltPostsClauses($clauses, $_wp_query = false, $args = [])
+	{
+		global $pagenow, $typenow, $wpdb;
+
+		// @todo: move these into Planner
+		if (!empty($pagenow) && ('edit.php' == $pagenow) && !empty($typenow) && ('psppnotif_workflow' == $typenow)) {
+			if (!rvy_get_option('use_publishpress_notifications')) {
+				$clauses['where'] .= " AND $wpdb->posts.post_name NOT IN ('revision-scheduled-publication', 'scheduled-revision-published', 'scheduled-revision-is-published', 'revision-scheduled', 'revision-is-scheduled', 'revision-declined', 'revision-deferred-or-rejected', 'revision-submission', 'revision-is-submitted', 'new-revision', 'new-revision-created')";
+			}
+
+			if (!defined('PUBLISHPRESS_STATUSES_PRO_VERSION')) {
+				$clauses['where'] .= " AND $wpdb->posts.post_name NOT IN ('post-status-changed', 'post-deferred-or-rejected')";
 			}
 		}
 
-		return $post_states;
-	}
-
-	function fltCommentsNumber($comment_count, $post_id) {
-		if (isset($this->trashed_revisions) && in_array($post_id, $this->trashed_revisions)) {
-			$comment_count = 0;
-		}
-
-		return $comment_count;
-	}
-
-	function revisions_row_action_link($actions = array()) {
-		global $post;
-
-		if (empty($this->post_revision_count[$post->ID])) {
-			return $actions;
-		}
-
-		if ( 'trash' != $post->post_status && current_user_can( 'edit_post', $post->ID ) && wp_check_post_lock( $post->ID ) === false ) {
-			$actions['revision_queue'] = "<a href='admin.php?page=revisionary-q&published_post=$post->ID'>" . __('Revision Queue', 'revisionary') . '</a>';
-		}
-
-		return $actions;
-	}
-
-	function revision_action_notice() {
-			if ( ! empty($_GET['restored_post'] ) ) {
-				$msg = __('The revision was restored.', 'revisionary');
-				
-			} elseif ( ! empty($_GET['scheduled'] ) ) {
-				$msg = __('The revision was scheduled for publication.', 'revisionary');
-		
-			} elseif ( ! empty($_GET['published_post'] ) ) {
-				$msg = __('The revision was published.', 'revisionary');
-			} else {
-				return;
-			}
-
-			?>
-			<div class='updated'><?php echo $msg ?>
-			</div>
-			<?php	
-	}
-
-	function flt_dashboard_recent_posts_query_args( $query_args ) {
-		if ( 'future' == $query_args['post_status'] ) {
-			$query_args['post_status'] = array('future', 'future-revision');
-
-			add_filter( 'posts_clauses_request', array( &$this, 'flt_dashboard_query_clauses' ) );
-		}
-
-		return $query_args;
-	}
-
-	function flt_dashboard_query_clauses( $clauses ) {
-		global $wpdb;
-
-		$types = array_merge( get_post_types( array( 'public' => true ), 'names' ) );
-		$post_types_csv = implode( "','", $types );
-		$clauses['where'] = str_replace( "$wpdb->posts.post_type = 'post'", "$wpdb->posts.post_type IN ('$post_types_csv')", $clauses['where'] );
-
-		remove_filter( 'posts_clauses_request', array( &$this, 'flt_dashboard_query_clauses' ) );
 		return $clauses;
 	}
 
-	function handle_submission_redirect() {
-		global $revisionary;
+	// Prevent Pending, Scheduled Revisions from inclusion in admin search results
+	function ftlRelevanssiWhere($where) {
+		global $wpdb;
 
-		if ( $revised_post = get_post( (int) $_REQUEST['post_id'] ) ) {
-			$status = sanitize_key( $_REQUEST['revision_submitted'] );
-
-			// Workaround for Gutenberg stripping published thumbnail, page template on revision creation
-			foreach(['_thumbnail_id', '_wp_page_template'] as $meta_key) {
-				if ($archived_val = get_post_meta($revised_post->ID, "_archive_{$meta_key}", true)) {
-					update_post_meta($revised_post->ID, $meta_key, $archived_val);
-					delete_post_meta($revised_post->ID, "_archive_{$meta_key}");
-				}
-			}
-
-			if ( $revisions = rvy_get_post_revisions( $revised_post->ID, $status, array( 'order' => 'DESC', 'orderby' => 'ID' ) ) ) {  // @todo: retrieve revision_id in block editor js, pass as redirect arg
-				foreach( $revisions as $revision ) {
-					if (rvy_is_post_author($revision)) {
-						if ( time() - strtotime( $revision->post_modified_gmt ) < 90 ) { // sanity check in finding the revision that was just submitted
-							$args = array( 'revision_id' => $revision->ID, 'published_post' => $revised_post, 'object_type' => $revised_post->post_type );
-							if ( ! empty( $_REQUEST['cc'] ) ) {
-								$args['selected_recipients'] = explode( ',', $_REQUEST['cc'] );
-							}
-
-							$revisionary->do_notifications( $status, $status, (array) $revision, $args );
-						}
-						
-						rvy_halt( $revisionary->get_revision_msg( $revision, array( 'post_arr' => (array) $revision, 'post_id' => $revised_post->ID ) ) );
-					}
-				}
-			}
+		if ($revision_status_csv = implode("','", array_map('sanitize_key', rvy_revision_statuses()))) {
+			$where .= " AND relevanssi.doc IN (SELECT ID FROM $wpdb->posts WHERE post_mime_type NOT IN ('" . $revision_status_csv . "'))";
 		}
+
+		return $where;
 	}
-		
-	function add_editor_ui() {
-		global $revisionary;
 
-		if ( in_array( $GLOBALS['pagenow'], array( 'post.php', 'post-new.php' ) ) ) {
-			global $post;
-
-			if ( $post && rvy_is_supported_post_type($post->post_type)) {
-				if ( $revisionary->isBlockEditorActive() ) {
-					if ( ! $post->ID && ! is_content_administrator_rvy() ) {
-						$type_obj = get_post_type_object( $post->post_type );
-						if ( $type_obj && ! agp_user_can( $type_obj->cap->edit_post, $post->ID, '', array( 'skip_revision_allowance' => true ) ) ) {
-							wp_deregister_script( 'autosave' );
-							wp_dequeue_script( 'autosave' );
-						}
-					}
-				}
-
-				if ( $status_obj = get_post_status_object( $post->post_status ) ) {
-					// only apply revisionary UI for currently published or scheduled posts
-					if ( $status_obj->public || $status_obj->private || ( 'future' == $post->post_status ) ) {
-						require_once( dirname(__FILE__).'/filters-admin-ui-item_rvy.php' );
-						$GLOBALS['revisionary']->filters_admin_item_ui = new RevisionaryAdminFiltersItemUI();
-					} elseif (rvy_is_revision_status($post->post_status) && !$revisionary->isBlockEditorActive()) {
-						require_once( dirname(__FILE__).'/edit-revision-ui_rvy.php' );
-						$GLOBALS['revisionary']->filters_admin_item_ui = new RevisionaryEditRevisionUI();
-					}
-				}
-			}
-		}	
-	}
-	
-	function publish_metabox_time_display() {
-		global $post, $action;
-	
-		if ( ! rvy_get_option( 'scheduled_revisions' ) ) {
-			return;
-		}
-	
-		$stati = get_post_stati( array( 'public' => true, 'private' => true ), 'names', 'or' );
-	
-		if ( empty($post) || ! $type_obj = get_post_type_object($post->post_type) ) {
-			return;
-		}
-	
-		if ( ! empty($post) && in_array( $post->post_status, $stati ) && ! current_user_can( $type_obj->cap->publish_posts ) && rvy_is_supported_post_type($post->post_type) ) :
-			$datef = __( 'M j, Y @ g:i a', 'revisionary' );
-			if ( 0 != $post->ID ) {
-				if ( 'future' == $post->post_status ) { // scheduled for publishing at a future date
-					$stamp = __('Scheduled for: %s');
-				} else if ( 'publish' == $post->post_status || 'private' == $post->post_status ) { // already published
-					$stamp = __('Published on: %s');
-				} else if ( '0000-00-00 00:00:00' == $post->post_date_gmt ) { // draft, 1 or more saves, no date specified
-					$stamp = __('Publish <b>immediately</b>');
-				} else if ( time() < strtotime( $post->post_date_gmt . ' +0000' ) ) { // draft, 1 or more saves, future date specified
-					$stamp = __('Schedule for: %s');
-				} else { // draft, 1 or more saves, date specified
-					$stamp = __('Publish on: %s');
-				}
-				$date = '<b>' . date_i18n( $datef, strtotime( $post->post_date ) ) . '</b>';
-			} else { // draft (no saves, and thus no date specified)
-				$stamp = __('Publish <b>immediately</b>');
-				$date = date_i18n( $datef, strtotime( current_time('mysql') ) );
-			}
-			?>
-			<div class="misc-pub-section curtime">
-				<span id="timestamp">
-				<?php printf($stamp, $date); ?></span>
-				<a href="#edit_timestamp" class="edit-timestamp hide-if-no-js"><?php _e('Edit') ?></a>
-				<div id="timestampdiv" class="hide-if-js"><?php touch_time(($action == 'edit'), 1); ?></div>
-			</div><?php // /misc-pub-section ?>
-		<?php endif;
-	}
-	
-	function pending_rev_checkbox() {
-		global $post;
-
-		if (!rvy_get_option('pending_revisions')) {
-			return;
-		}
-
-		$status_obj = get_post_status_object( $post->post_status );
-		
-		if ( ! $status_obj || ( ! $status_obj->public && ! $status_obj->private && ( 'future' != $post->post_status ) ) || !rvy_is_supported_post_type($post->post_type) ) {
-			return;
-		}
-
-		if ( $type_obj = get_post_type_object( $post->post_type ) ) {
-			if ( ! agp_user_can( $type_obj->cap->edit_post, $post->ID, '', array( 'skip_revision_allowance' => true ) ) ) {
-				return;
-			}
-		}
-
-		$caption = __( 'Save as Pending Revision', 'revisionary' );
-		$checked = (apply_filters('revisionary_default_pending_revision', false, $post )) ? "checked='checked'" : '';
-		
-		$title = esc_attr(__('Do not publish current changes yet, but save to Revision Queue', 'revisionary'));
-		echo "<div style='margin: 0.5em'><label for='rvy_save_as_pending_rev' title='" . $title . "'><input type='checkbox' style='width: 1em; min-width: 1em; text-align: right;' name='rvy_save_as_pending_rev' value='1' $checked id='rvy_save_as_pending_rev' /> $caption</label></div>";
-	}
-	
-	function act_log_revision_save() {
-		$this->revision_save_in_progress = true;
-	}
-	
-	function flt_detect_revision_save( $post_status ) {
-		if (rvy_is_revision_status($post_status)) {
-			$this->revision_save_in_progress = true;
-		}
-	
-		return $post_status;
-	}
-	
-	// adds an Options link next to Deactivate, Edit in Plugins listing
-	function flt_plugin_action_links($links, $file) {
-		if ( $file == RVY_BASENAME ) {
-			$page = ( RVY_NETWORK ) ? 'rvy-net_options' : 'revisionary-settings';
-			$links[] = "<a href='admin.php?page=$page'>" . __awp('Settings') . "</a>";
-		}
-			
-		return $links;
-	}
-	
 	function admin_scripts() {
-		wp_enqueue_style('revisionary', RVY_URLPATH . '/admin/revisionary.css', [], REVISIONARY_VERSION);
+		global $pagenow;
 
-		global $pagenow, $post, $revisionary;
-		if ( ('post.php' == $pagenow) && (('revision' == $post->post_type) || rvy_is_revision_status($post->post_status)) ) {
-			wp_enqueue_style('rvy-revision-edit', RVY_URLPATH . '/admin/rvy-revision-edit.css', [], REVISIONARY_VERSION);
+		if (
+			in_array($pagenow, ['post.php', 'post-new.php', 'revision.php'], true)
+			|| (!empty($_REQUEST['page']) && in_array($_REQUEST['page'], ['revisionary-settings', 'rvy-net_options', 'rvy-default_options', 'revisionary-q', 'revisionary-deletion', 'revisionary-archive'], true))  //phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		) {
+			wp_enqueue_style('revisionary', RVY_URLPATH . '/admin/revisionary.css', [], (defined('PUBLISHPRESS_REVISIONS_PRO_VERSION') ? PUBLISHPRESS_REVISIONS_PRO_VERSION : PUBLISHPRESS_REVISIONS_VERSION));
+			wp_enqueue_style('revisionary-tooltip', RVY_URLPATH . '/common/css/_tooltip.css', [], PUBLISHPRESS_REVISIONS_VERSION);
 
-			if (!rvy_get_option('scheduled_revisions') && !$revisionary->isBlockEditorActive()) {
-				?>
-				<style>
-				#misc-publishing-actions div.curtime {display:none;}
-				</style>
-				<?php
+			// Escape dismisses an open tooltip (WCAG 1.4.13)
+			wp_register_script('revisionary-tooltip', false, [], PUBLISHPRESS_REVISIONS_VERSION, true);
+			wp_enqueue_script('revisionary-tooltip');
+			wp_add_inline_script('revisionary-tooltip', "document.addEventListener('keydown',function(e){if('Escape'!==e.key&&'Esc'!==e.key)return;document.querySelectorAll('[data-toggle=\\'tooltip\\']:not(.click)').forEach(function(t){if(t.matches(':hover')||t.matches(':focus-within')){t.classList.add('rvy-tip-dismissed');}});});['mouseleave','focusout'].forEach(function(n){document.addEventListener(n,function(e){if(e.target&&e.target.classList&&e.target.classList.contains('rvy-tip-dismissed')){e.target.classList.remove('rvy-tip-dismissed');}},true);});");
+		}
+
+		if (in_array($pagenow, ['post.php', 'post-new.php'], true) 						
+		|| (!empty($_REQUEST['page']) && in_array($_REQUEST['page'], ['revisionary-settings', 'rvy-net_options', 'rvy-default_options', 'revisionary-q', 'revisionary-deletion', 'revisionary-archive'], true))) {	//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			wp_enqueue_style('revisionary-admin-common', RVY_URLPATH . '/common/css/pressshack-admin.css', [], PUBLISHPRESS_REVISIONS_VERSION);
+		}
+		
+		if ((!empty($_REQUEST['page']) && in_array($_REQUEST['page'], ['revisionary-settings', 'rvy-net_options', 'rvy-default_options'], true))) {		//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			wp_enqueue_script('revisionary-settings', RVY_URLPATH . '/admin/settings.js', ['jquery'], defined('PUBLISHPRESS_REVISIONS_PRO_VERSION') ? PUBLISHPRESS_REVISIONS_PRO_VERSION : PUBLISHPRESS_REVISIONS_VERSION);
+			wp_enqueue_style('revisionary-settings', RVY_URLPATH . '/admin/revisionary-settings.css', [], defined('PUBLISHPRESS_REVISIONS_PRO_VERSION') ? PUBLISHPRESS_REVISIONS_PRO_VERSION : PUBLISHPRESS_REVISIONS_VERSION);
+		}
+		
+		if (defined('PUBLISHPRESS_REVISIONS_PRO_VERSION') && ('admin.php' == $pagenow) && !empty($_REQUEST['page']) && in_array($_REQUEST['page'], ['revisionary-settings', 'rvy-net_options', 'rvy-default_options'], true) ) {	//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$revisionary_pro_settings_css = REVISIONARY_PRO_ABSPATH . '/includes-pro/settings-pro.css';
+			$revisionary_pro_settings_ver = file_exists($revisionary_pro_settings_css) ? filemtime($revisionary_pro_settings_css) : PUBLISHPRESS_REVISIONS_VERSION;
+			wp_enqueue_style('revisionary-pro-settings', plugins_url('', REVISIONARY_PRO_FILE) . '/includes-pro/settings-pro.css', [], $revisionary_pro_settings_ver);
+		}
+	}
+
+	function fltAdminTitle($admin_title, $title) {
+		$is_scheduled_revisions = !empty($_REQUEST['page'])					// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			&& 'revisionary-q' === sanitize_key($_REQUEST['page'])			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			&& !empty($_REQUEST['post_status'])								// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			&& 'future-revision' === sanitize_key($_REQUEST['post_status']); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		if (!$is_scheduled_revisions) {
+			return $admin_title;
+		}
+
+		$scheduled_title = esc_html__('Scheduled Revisions', 'revisionary');
+		return $title ? preg_replace('/^' . preg_quote($title, '/') . '/', $scheduled_title, $admin_title, 1) : $scheduled_title;
+	}
+
+	 function fltAdminBodyClass($classes) {
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if (!empty($_REQUEST['page']) && in_array($_REQUEST['page'], ['revisionary-settings', 'rvy-net_options', 'rvy-default_options', 'revisionary-q', 'revisionary-deletion', 'revisionary-archive'], true)) {
+			$classes .= ' revisionary';
+			
+			switch ($_REQUEST['page']) {	// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				case 'revisionary-archive':
+					$classes .= ' revisionary-archive';
+					break;
+
+				case 'revisionary-settings':
+				case 'rvy-net_options':
+				case 'rvy-default_options':
+					$classes .= ' revisionary-settings';
+					break;
+
+				case 'revisionary-q':
+					$classes .= ' revisionary-q';
+					break;
+
+				case 'revisionary-deletion':
+					$classes .= ' revisionary-deletion';
+					break;
 			}
 		}
 
-		wp_enqueue_style('revisionary-admin-common', RVY_URLPATH . '/common/css/pressshack-admin.css', [], REVISIONARY_VERSION);
-
-		if (defined('REVISIONARY_PRO_VERSION') && ('admin.php' == $pagenow) && !empty($_REQUEST['page']) && in_array($_REQUEST['page'], ['revisionary-settings', 'rvy-net_options']) ) {
-			wp_enqueue_style('revisionary-settings', RVY_URLPATH . '/includes-pro/settings-pro.css', [], REVISIONARY_VERSION);
-		}
- 	}
+		return $classes;
+	}
 
 	function admin_head() {
-		//echo '<link rel="stylesheet" href="' . RVY_URLPATH . '/admin/revisionary.css" type="text/css" />'."\n";
+		global $pagenow;
 
-		add_filter( 'contextual_help_list', array(&$this, 'flt_contextual_help_list'), 10, 2 );
-		
-		global $pagenow, $revisionary;
-
-		if ( in_array( $pagenow, array( 'post.php', 'post-new.php' ) ) && ! defined('RVY_PREVENT_PUBHIST_CAPTION') && ! $revisionary->isBlockEditorActive() ) {
-			wp_enqueue_script( 'rvy_post', RVY_URLPATH . "/admin/post-edit.js", array('jquery'), RVY_VERSION, true );
-
-			$args = array(
-				'nowCaption' => 			 __( 'Current Time', 'revisionary' ),
-				/*'pubHistoryCaption' => __( 'Publication History:', 'revisionary' ) */
-			);
-			wp_localize_script( 'rvy_post', 'rvyPostEdit', $args );
-		}
-
-		if( false !== strpos( urldecode($_SERVER['REQUEST_URI']), 'admin.php?page=rvy-revisions' ) ) {
-			
-			// add Ajax goodies we need for fancy publish date editing in Revisions Manager and role duration/content date limit editing Bulk Role Admin
-			?>
-			<script type="text/javascript">
-			/* <![CDATA[ */
-			jQuery(document).ready( function($) {
-				$('#rvy-rev-checkall').click(function() {
-					$('.rvy-rev-chk').attr( 'checked', this.checked );
-				});
-			});
-			/* ]]> */
-			</script>
-			<?php
-
-			if ( ( empty( $_GET['action'] ) || in_array( $_GET['action'], array( 'view', 'edit' ) ) ) && ! empty( $_GET['revision'] ) ) {
-				if ( $revision = get_post( $_GET['revision'] ) ) {
-					$published_id = rvy_post_id($revision->ID);
-
-					if ( !rvy_is_revision_status($revision->post_status) || $post = get_post($published_id) ) {
-						require_once( dirname(__FILE__).'/revision-ui_rvy.php' );
-					}
-				}
-			}
-
+		if ( isset($_SERVER['REQUEST_URI']) && (false !== strpos( urldecode(esc_url_raw(wp_unslash($_SERVER['REQUEST_URI']))), 'admin.php?page=rvy-revisions' ))) {
+			// legacy revision management UI for past revisions
 			require_once( dirname(__FILE__).'/revision-ui_rvy.php' );
 		}
-		
-		// all required JS functions are present in Role Scoper JS; TODO: review this for future version changes as necessary
-		// TODO: replace some of this JS with equivalent JQuery
-		if ( ! defined('SCOPER_VERSION') )
-			wp_enqueue_script( 'rvy', RVY_URLPATH . "/admin/revisionary.js", array('jquery'), RVY_VERSION, true );
-	}
-	
-	function flt_contextual_help_list ($help, $screen) {
-		if ( is_object($screen) )
-			$screen = $screen->id;
-		
-		if ( in_array( $screen, array( 'edit', 'post', 'settings_page_rvy-revisions', 'revisionary_page_revisionary-settings' ) ) ) {
-			if ( ! isset($help[$screen]) )
-				$help[$screen] = '';
 
-			//$doc_url =
-			//$help[$screen] .= sprintf(__('%1$s PublishPress Revisions Documentation%2$s', 'revisionary'), "<a href='$doc_url' target='_blank'>", '</a>')
-			//$forum_url =
-			//$help[$screen] .= ' ' . sprintf(__('%1$s PublishPress Revisions Support Forum%2$s', 'revisionary'), "<a href='$forum_url' target='_blank'>", '</a>');
+		if ( ! defined('SCOPER_VERSION') ) {
+			// old js for notification recipient selection UI
+			wp_enqueue_script( 'rvy', RVY_URLPATH . "/admin/revisionary.js", array('jquery'), PUBLISHPRESS_REVISIONS_VERSION, true );
 		}
 
-		return $help;
+		//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if (('admin.php' == $pagenow) && isset($_GET['page']) && in_array($_GET['page'], ['revisionary-q', 'revisionary-archive'], true)) {
+			add_screen_option(
+				'per_page',
+				
+				['label' => esc_html_x('Revisions', 'groups per page (screen options)', 'revisionary'), 
+				'default' => 20, 
+				'option' => ('revisionary-archive' == $_GET['page']) ? 'revision_archive_per_page' : 'revisions_per_page'	//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				]
+			);
+		}
+	}
+
+	public function shouldDisplayBanner() {
+		global $pagenow;
+
+		//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return ('admin.php' == $pagenow) && isset($_GET['page']) && in_array($_GET['page'], ['revisionary-q', 'revisionary-deletion', 'revisionary-settings'], true);
+	}
+
+	function fltDashboardGlanceItems($items) {
+		require_once(dirname(__FILE__).'/admin-dashboard_rvy.php');
+		RevisionaryDashboard::glancePending();
+
+		return $items;
 	}
 
 	function moderation_queue() {
 		require_once( dirname(__FILE__).'/revision-queue_rvy.php');
 	}
 
-	function build_menu() {
-		global $current_user;
+	function revision_archive() {
+		require_once( dirname( __FILE__ ).'/revision-archive_rvy.php' );
+	}
 
-		if ( strpos( $_SERVER['REQUEST_URI'], 'wp-admin/network/' ) )
+	function build_menu() {
+		global $current_user, $revisionary, $wpdb;
+
+		if ( isset($_SERVER['REQUEST_URI']) && (strpos( esc_url_raw(wp_unslash($_SERVER['REQUEST_URI'])), 'wp-admin/network/' )) )
 			return;
-	
+
 		$path = RVY_ABSPATH;
 
 		// For Revisions Manager access, satisfy WordPress' demand that all admin links be properly defined in menu
-		if ( false !== strpos( urldecode($_SERVER['REQUEST_URI']), 'admin.php?page=rvy-revisions' ) ) {
-			add_submenu_page( 'none', __('Revisions', 'revisionary'), __('Revisions', 'revisionary'), 'read', 'rvy-revisions', 'rvy_include_admin_revisions' );
+		if (isset($_SERVER['REQUEST_URI']) && (false !== strpos( urldecode(esc_url_raw(wp_unslash($_SERVER['REQUEST_URI']))), 'admin.php?page=rvy-revisions' )) ) {
+			add_submenu_page( 'none', esc_html__('Revisions', 'revisionary'), esc_html__('Revisions', 'revisionary'), 'read', 'rvy-revisions', 'rvy_include_admin_revisions' );
 		}
 
-		if ($types = rvy_get_manageable_types()) {
-			$can_edit_any = false;
+		$types = rvy_get_manageable_types();
 
-			foreach ($types as $_post_type) {
-				if ($type_obj = get_post_type_object($_post_type)) {
-					if (!empty($current_user->allcaps[$type_obj->cap->edit_posts]) || (is_multisite() && is_super_admin())) {
-						$can_edit_any = true;
-						break;
+		$revision_archive = is_content_administrator_rvy() || current_user_can('restore_revisions') || current_user_can('view_revision_archive');
+
+		$can_edit_any = false;
+
+		if ($types || current_user_can('manage_options')) {
+			if (rvy_get_option('revision_queue_capability')) {
+				$can_edit_any = current_user_can('manage_revision_queue') || is_content_administrator_rvy();
+			} else {
+				foreach ($types as $_post_type) {
+					if ($type_obj = get_post_type_object($_post_type)) {
+						if (!empty($current_user->allcaps[$type_obj->cap->edit_posts]) || (is_multisite() && is_super_admin())) {
+							$can_edit_any = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		$can_edit_any = apply_filters('revisionary_add_menu', $can_edit_any);
+
+		$menu_slug = 'revisionary-q';
+
+		if ($revision_archive || $can_edit_any || current_user_can('manage_options')) {
+			$_menu_caption = ( defined( 'RVY_MODERATION_MENU_CAPTION' ) ) ? RVY_MODERATION_MENU_CAPTION : esc_html__('Revisions', 'revisionary');
+
+			$active_post_types_archive = array_diff_key(
+				$enabled_post_types_archive = array_filter($revisionary->enabled_post_types_archive),
+				$revisionary->getHiddenPostTypesArchive()
+			);
+
+			if ($can_edit_any) {
+				$menu_func = [$this, 'moderation_queue'];
+			} elseif ($revision_archive && $enabled_post_types_archive) {
+				$menu_slug = 'revisionary-archive';
+				$menu_func = [$this, 'revision_archive'];
+			} else {
+				$menu_slug = 'revisionary-settings';
+				$menu_func = 'rvy_omit_site_options';
+			}
+
+			$post_types = array_keys(array_filter($revisionary->enabled_post_types));
+
+			if (!is_content_administrator_rvy()) {
+				foreach ($post_types as $post_type) {
+					if ($type_obj = get_post_type_object($post_type)) {
+						if (!empty($type_obj->cap->edit_published_posts) && !empty($type_obj->cap->edit_others_posts)) {
+							if (!current_user_can($type_obj->cap->edit_published_posts) || !current_user_can($type_obj->cap->edit_others_posts)) {
+
+								$approve_cap_name = str_replace('edit_', 'approve_', $type_obj->cap->edit_others_posts);
+								
+								if (!current_user_can($approve_cap_name)) {
+									$post_types = array_diff($post_types, [$post_type]);
+								}
+							}
+						}
 					}
 				}
 			}
 
-			if (apply_filters('revisionary_add_menu', $can_edit_any)) {
-				$_menu_caption = ( defined( 'RVY_MODERATION_MENU_CAPTION' ) ) ? RVY_MODERATION_MENU_CAPTION : __('Revisions');
-				add_menu_page( __($_menu_caption, 'pp'), __($_menu_caption, 'pp'), 'read', 'revisionary-q', array(&$this, 'moderation_queue'), 'dashicons-backup', 29 );
+			$post_types = array_values(array_map('sanitize_key', $post_types));
 
-				add_submenu_page('revisionary-q', __('Revision Queue', 'revisionary'), __('Revision Queue', 'revisionary'), 'read', 'revisionary-q', [$this, 'moderation_queue']);
+			$post_statuses = array_values(array_map('sanitize_key', apply_filters('revisionary_menu_count_post_statuses', array_diff(get_post_stati(), ['trash', 'auto-draft', 'inherit']))));
+
+			if ($post_types && $post_statuses && rvy_get_option('admin_menu_pending_count_icon')) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
+				$revision_count = $wpdb->get_var(
+					$wpdb->prepare(
+						sprintf(
+							"SELECT COUNT(r.ID) FROM $wpdb->posts r INNER JOIN $wpdb->posts p ON r.comment_count = p.ID WHERE p.post_status IN (%s) AND r.post_type IN (%s) AND r.post_mime_type = %%s",
+							implode(',', array_fill(0, count($post_statuses), '%s')),
+							implode(',', array_fill(0, count($post_types), '%s'))
+						),
+						array_merge($post_statuses, $post_types, ['pending-revision'])
+					)
+				);
+
+				$revision_count = (int) apply_filters('revisionary_menu_count', $revision_count, $post_statuses, $post_types);
+			}
+
+			if (!empty($revision_count)) {
+				$count_html = ' <span class="update-plugins count-' . intval($revision_count) . '" style="vertical-align:baseline"><span class="plugin-count">' . intval($revision_count) . '</span></span>';	
+			} else {
+				$count_html = '';
+			}
+
+			add_menu_page( esc_html__($_menu_caption, 'revisionary'), esc_html__($_menu_caption, 'revisionary') . $count_html, 'read', $menu_slug, $menu_func, 'dashicons-backup', 29 );
+
+			if ($can_edit_any && array_filter($revisionary->enabled_post_types)) {
+				add_submenu_page('revisionary-q', esc_html__('New Revisions', 'revisionary'), esc_html__('New Revisions', 'revisionary'), 'read', 'revisionary-q', [$this, 'moderation_queue']);
+			}
+
+			do_action('revisionary_admin_menu');
+
+			if ($revision_archive && $active_post_types_archive) {
+				// Revision Archive page
+				add_submenu_page(
+					$menu_slug,
+					esc_html__( 'Past Revisions', 'revisionary' ),
+					esc_html__( 'Past Revisions', 'revisionary' ),
+					'read',
+					'revisionary-archive',
+					[$this, 'revision_archive']
+				);
 			}
 		}
 
@@ -612,144 +489,140 @@ class RevisionaryAdmin
 			return;
 
 		global $rvy_default_options, $rvy_options_sitewide;
-		
+
 		if ( empty($rvy_default_options) )
 			rvy_refresh_default_options();
 
-		global $blog_id;
 		if ( ! RVY_NETWORK || ( count($rvy_options_sitewide) != count($rvy_default_options) ) ) {
-			add_submenu_page( 'revisionary-q', __('PublishPress Revisions Settings', 'revisionary'), __('Settings', 'revisionary'), 'read', 'revisionary-settings', 'rvy_omit_site_options');
-			add_action('revisionary_page_revisionary-settings', 'rvy_omit_site_options' );	
-		}
-	}
-
-	function act_hide_quickedit() {
-		if ( empty( $this->hide_quickedit ) )
-			return;
-
-		$post_type = awp_post_type_from_uri();
-		$type_obj = get_post_type_object($post_type);
-		?>
-		<script type="text/javascript">
-		/* <![CDATA[ */
-		jQuery(document).ready( function($) {
-		<?php foreach( $this->hide_quickedit as $id ): ?>
-			$( '#<?php echo( 'post-' . $id );?> span.inline' ).hide();
-		<?php endforeach; ?>
-		});
-		/* ]]> */
-		</script>
-		<?php
-	}
-
-	function act_hide_admin_divs() {
-
-		// Hide unrevisionable elements if editing for revisions, regardless of Limited Editing Element settings
-		//
-		// TODO: allow revisioning of slug, menu order, comment status, ping status ?
-		// TODO: leave Revisions metabox for links to user's own pending revisions
-		if ( rvy_get_option( 'pending_revisions' ) ) {
-			global $post;
-			if ( ! empty($post->post_type) )
-				$object_type = $post->post_type;
-			else
-				$object_type = awp_post_type_from_uri();
-
-			$object_id = rvy_detect_post_id();
-
-			if ( $object_id ) {
-				$type_obj = get_post_type_object( $object_type );
-
-				if ( $type_obj && !empty($post) && (rvy_is_revision_status($post->post_status) || ! agp_user_can( $type_obj->cap->edit_post, $object_id, '', array( 'skip_revision_allowance' => true ) ) ) ) { 
-					//if ( 'page' == $object_type )
-						//$unrevisable_css_ids = array( 'pageauthordiv', 'pagecustomdiv', 'pageslugdiv', 'pagecommentstatusdiv' );
-				 	//else
-						//$unrevisable_css_ids = array_merge( $unrevisable_css_ids, array( 'categorydiv', 'authordiv', 'postcustom', 'customdiv', 'slugdiv', 'commentstatusdiv', 'password-span', 'trackbacksdiv',  'tagsdiv-post_tag', 'visibility', 'edit-slug-box', 'postimagediv', 'ef_editorial_meta' ) );
-
-					$unrevisable_css_ids = array( 'authordiv', 'visibility', 'postcustom', 'pagecustom' );  // todo: filter custom fields queries for revision_id
-
-					//foreach( get_taxonomies( array(), 'object' ) as $taxonomy => $tx_obj )
-					//	$unrevisable_css_ids []= ( $tx_obj->hierarchical ) ? "{$taxonomy}div" : "tagsdiv-$taxonomy";
-
-					$unrevisable_css_ids = apply_filters( 'rvy_hidden_meta_boxes', $unrevisable_css_ids );
-						
-					if (rvy_is_revision_status($post->post_status)) {
-						$unrevisable_css_ids = array_merge($unrevisable_css_ids, ['publish', 'slugdiv', 'edit-slug-box']);
-					}
-
-					echo( "\n<style type='text/css'>\n<!--\n" );
-						
-					foreach ( $unrevisable_css_ids as $id ) {
-						// TODO: determine if id is a metabox or not
-						
-						// thanks to piemanek for tip on using remove_meta_box for any core admin div
-						remove_meta_box($id, $object_type, 'normal');
-						remove_meta_box($id, $object_type, 'advanced');
-						
-						// also hide via CSS in case the element is not a metabox
-						echo "#$id { display: none !important; }\n";  // this line adapted from Clutter Free plugin by Mark Jaquith
-					}
-						
-					echo "-->\n</style>\n";
-					
-					// display the current status, but hide edit link
-					echo "\n<style type='text/css'>\n<!--\n.edit-post-status { display: none !important; }\n-->\n</style>\n";  // this line adapted from Clutter Free plugin by Mark Jaquith
-				}
-			}
-		}	
-	}
-
-	function flt_delete_post_link( $link, $post_id ) {
-      if ( strpos( $link, 'revision.php' ) ) {
-			if ( $post_id ) {
-				$link = "admin.php?page=rvy-revisions&amp;action=delete&amp;&amp;return=1&amp;revision=". $post_id;
-
-				$link = "javascript:if(confirm('". __('Delete'). "?')) window.location='". wp_nonce_url( $link, 'delete-revision_' . $post_id ). "'";
-			}
-	    }
-
-		return $link;
-    }
-
-	function flt_post_title ( $title, $id = '' ) {
-		if ( $id )
-			if ( $post = get_post( $id ) ) {
-				if (rvy_is_revision_status($post->post_status)) {
-					$title = sprintf( __( '%s (revision)', 'revisionary' ), $title );
-				}
-			}
-
-		return $title;
-	}
-	
-	// only added for edit.php and edit-pages.php
-	function flt_get_post_time( $time, $format, $gmt ) {
-		if ( function_exists('get_the_ID') && $post_id = get_the_ID() ) {
-			if ( $post = get_post( $post_id ) ) {
-				if ( 'pending-revision' == $post->post_status ) {
-					if ( $gmt )
-						$time = mysql2date($format, $post->post_modified_gmt, $gmt);
-					else
-						$time = mysql2date($format, $post->post_modified, $gmt);
-				}
-			}		
-		}
-		
-		return $time;
-	}
-
-	function publishpressFooter() {
-		if (defined('REVISIONARY_PRO_VERSION') && !rvy_get_option('display_pp_branding')) {
-			return;
+			add_submenu_page( $menu_slug, esc_html__('PublishPress Revisions Settings', 'revisionary'), esc_html__('Settings', 'revisionary'), 'read', 'revisionary-settings', 'rvy_omit_site_options');
+			add_action('revisionary_page_revisionary-settings', 'rvy_omit_site_options' );
 		}
 
+		do_action('revisionary_menu');
+
+		if (!defined('PUBLISHPRESS_REVISIONS_PRO_VERSION')) {
+			add_submenu_page(
+	            $menu_slug,
+	            esc_html__('Upgrade to Pro', 'revisionary'),
+	            esc_html__('Upgrade to Pro', 'revisionary'),
+	            'read',
+	            'revisionary',
+	            'rvy_omit_site_options'
+	        );
+    	}
+	}
+
+	function limitRevisionEditorUI() {
+		global $post;
+
+		remove_post_type_support($post->post_type, 'author');
+		remove_post_type_support($post->post_type, 'custom-fields'); // todo: filter post_id in query
+	}
+
+	function flt_dashboard_recent_posts_query_args($query_args) {
+		if ('future' == $query_args['post_status']) {
+			global $revisionary;
+			$revisionary->is_revisions_query = true;
+
+			require_once(dirname(__FILE__).'/admin-dashboard_rvy.php');
+			$rvy_dash = new RevisionaryDashboard();
+			$query_args = $rvy_dash->recentPostsQueryArgs($query_args);
+		}
+
+		return $query_args;
+	}
+
+	// adds a Settings link next to Deactivate, Edit in Plugins listing
+	function flt_plugin_action_links($links, $file) {
+		if ((defined('REVISIONARY_FILE') && (plugin_basename(REVISIONARY_FILE) == $file))
+		|| (defined('REVISIONARY_PRO_FILE') && (plugin_basename(REVISIONARY_PRO_FILE) == $file))
+		) {
+			$links[] = '<a href="'. esc_url(admin_url('admin.php?page=revisionary-q')) .'">' . esc_html__('New Revisions', 'revisionary') . '</a>';
+			$links[] = '<a href="'. esc_url(admin_url('admin.php?page=revisionary-archive')) .'">' . esc_html__('Past Revisions', 'revisionary') . '</a>';
+
+			$page = ( defined('RVY_NETWORK') && RVY_NETWORK ) ? 'rvy-net_options' : 'revisionary-settings';
+			$links[] = '<a href="'. esc_url(admin_url("admin.php?page=$page")) .'">' . esc_html__('Settings', 'revisionary') . '</a>';
+
+			if (!defined('REVISIONARY_PRO_FILE')) {
+				$links[] = '<a href="'. esc_url('https://publishpress.com/links/revisions-plugin-row') .'" class="pp-upgrade">' . esc_html__('Upgrade to Pro', 'revisionary') . '</a>';
+			}
+		}
+
+		return $links;
+	}
+
+	public function fltPublishPressCapsSection($section_caps) {
+		$section_caps['PublishPress Revisions'] = ['edit_others_drafts', 'edit_others_revisions', 'list_others_revisions', 'manage_revision_queue', 'manage_unsubmitted_revisions', 'preview_others_revisions', 'restore_revisions', 'view_revision_archive'];
+
+		// @todo: check Revisions settings for other cap requirements
+
+		if (defined('PUBLISHPRESS_REVISIONS_PRO_VERSION') && rvy_get_option('revision_restore_require_cap')) {
+			$section_caps['PublishPress Revisions'] []= 'restore_revisions';
+		}
+
+		if (!rvy_get_option('revision_queue_capability')) {
+			$section_caps['PublishPress Revisions'] = array_diff($section_caps['PublishPress Revisions'], ['manage_revision_queue']);
+		}
+
+		if (!rvy_get_option('manage_unsubmitted_capability')) {
+			$section_caps['PublishPress Revisions'] = array_diff($section_caps['PublishPress Revisions'], ['manage_unsubmitted_revisions']);
+		}
+
+		if (!rvy_get_option('require_edit_others_drafts')) {
+			$section_caps['PublishPress Revisions'] = array_diff($section_caps['PublishPress Revisions'], ['edit_others_drafts']);
+		}
+
+		if (!rvy_get_option('revisor_hide_others_revisions')) {
+			$section_caps['PublishPress Revisions'] = array_diff($section_caps['PublishPress Revisions'], ['list_others_revisions']);
+		}
+
+		if (!rvy_get_option('revisor_lock_others_revisions')) {
+			$section_caps['PublishPress Revisions'] = array_diff($section_caps['PublishPress Revisions'], ['edit_others_revisions']);
+		}
+
+		return $section_caps;
+	}
+
+	public function fltCapDescriptions($cap_descripts)
+	{
+		$cap_descripts['edit_others_drafts'] = esc_html__('Can edit draft Posts from other users.', 'revisionary');
+		$cap_descripts['edit_others_revisions'] = esc_html__('Can edit Revisions from other users.', 'revisionary');
+		$cap_descripts['list_others_revisions'] = esc_html__('Can see New Revisions from other users.', 'revisionary');
+		$cap_descripts['manage_revision_queue'] = esc_html__('Can access New Revisions.', 'revisionary');
+		$cap_descripts['manage_unsubmitted_revisions'] = esc_html__('Can manage Unsubmitted Revisions.', 'revisionary');
+		$cap_descripts['preview_others_revisions'] = esc_html__('Preview other user\'s Revisions (without needing editing access).', 'revisionary');
+		$cap_descripts['restore_revisions'] = esc_html__('Restore an archived Revision as the current revision.', 'revisionary');
+		$cap_descripts['view_revision_archive'] = esc_html__('View Past Revisions.', 'revisionary');
+
+		return $cap_descripts;
+	}
+
+	public function fltDisableStatusControlScripts($enable_scripts) {
+		if ($post_id = rvy_detect_post_id()) {
+			if ($post = get_post($post_id)) {
+				if (!empty($post) && rvy_in_revision_workflow($post)) {
+					$enable_scripts = false;
+				}
+			}
+		}
+
+		return $enable_scripts;
+	}
+
+	// Prevent PublishPress Revisions statuses from confusing the CMS Tree Page View plugin page listing
+	public function cmstpv_compat_get_posts($wp_query) {
+		$wp_query->query['post_mime_type'] = '';
+		$wp_query->query_vars['post_mime_type'] = '';
+	}
+
+	public function publishpressFooter() {
 		?>
 		<footer>
 
 		<div class="pp-rating">
-		<a href="https://wordpress.org/support/plugin/revisionary/reviews/#new-post" target="_blank" rel="noopener noreferrer">
-		<?php printf( 
-			__('If you like %s, please leave us a %s rating. Thank you!', 'revisionary'),
+			<a href="https://wordpress.org/support/plugin/revisionary/reviews/#new-post" target="_blank" rel="noopener noreferrer" aria-label="<?php echo esc_attr__( 'Review PublishPress Revisions on WordPress.org', 'revisionary' ); ?>">
+		<?php printf(
+			esc_html__('If you like %1$s, please leave us a %2$s rating. Thank you!', 'revisionary'),
 			'<strong>PublishPress Revisions</strong>',
 			'<span class="dashicons dashicons-star-filled"></span><span class="dashicons dashicons-star-filled"></span><span class="dashicons dashicons-star-filled"></span><span class="dashicons dashicons-star-filled"></span><span class="dashicons dashicons-star-filled"></span>'
 			);
@@ -760,23 +633,19 @@ class RevisionaryAdmin
 		<hr>
 		<nav>
 		<ul>
-		<li><a href="https://publishpress.com/revisionary" target="_blank" rel="noopener noreferrer" title="<?php _e('About PublishPress Revisions', 'revisionary');?>"><?php _e('About', 'revisionary');?>
+		<li><a href="https://publishpress.com/revisionary" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr__('About PublishPress Revisions', 'revisionary');?>"><?php esc_html_e('About', 'revisionary');?>
 		</a></li>
-		<li><a href="https://publishpress.com/documentation/revisions-start" target="_blank" rel="noopener noreferrer" title="<?php _e('PublishPress Revisions Documentation', 'revisionary');?>"><?php _e('Documentation', 'revisionary');?>
+		<li><a href="https://publishpress.com/documentation/revisions-start" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr__('PublishPress Revisions Documentation', 'revisionary');?>"><?php esc_html_e('Documentation', 'revisionary');?>
 		</a></li>
-		<li><a href="https://publishpress.com/contact" target="_blank" rel="noopener noreferrer" title="<?php _e('Contact the PublishPress team', 'revisionary');?>"><?php _e('Contact', 'revisionary');?>
-		</a></li>
-		<li><a href="https://twitter.com/publishpresscom" target="_blank" rel="noopener noreferrer"><span class="dashicons dashicons-twitter"></span>
-		</a></li>
-		<li><a href="https://facebook.com/publishpress" target="_blank" rel="noopener noreferrer"><span class="dashicons dashicons-facebook"></span>
+		<li><a href="https://publishpress.com/contact" target="_blank" rel="noopener noreferrer" title="<?php echo esc_attr__('Contact the PublishPress team', 'revisionary');?>"><?php esc_html_e('Contact', 'revisionary');?>
 		</a></li>
 		</ul>
 		</nav>
 
 		<div class="pp-pressshack-logo">
-		<a href="https://publishpress.com" target="_blank" rel="noopener noreferrer">
+			<a href="https://publishpress.com" target="_blank" rel="noopener noreferrer" aria-label="<?php echo esc_attr__( 'Visit PublishPress', 'revisionary' ); ?>">
 
-		<img src="<?php echo plugins_url('', REVISIONARY_FILE) . '/common/img/publishpress-logo.png';?>" />
+		<img src="<?php echo esc_url(plugins_url('', REVISIONARY_FILE) . '/common/img/publishpress-logo.png');?>" alt="PublishPress" />
 		</a>
 		</div>
 
@@ -784,30 +653,57 @@ class RevisionaryAdmin
 		<?php
 	}
 
-    public function actSettingsPageMaybeRedirect()
-    {
-        foreach ([
-                    'rvy-options' => 'revisionary-settings',
-                 ] as $old_slug => $new_slug) {
-            if (
-                strpos($_SERVER['REQUEST_URI'], "page=$old_slug")
-                && (false !== strpos($_SERVER['REQUEST_URI'], 'admin.php'))
-            ) {
-                global $submenu;
-
-                // Don't redirect if pp-settings is registered by another plugin or theme
-                foreach (array_keys($submenu) as $i) {
-                    foreach (array_keys($submenu[$i]) as $j) {
-                        if (isset($submenu[$i][$j][2]) && ($old_slug == $submenu[$i][$j][2])) {
-                            return;
-                        }
-                    }
-                }
-
-                $arr_url = parse_url($_SERVER['REQUEST_URI']);
-                wp_redirect(admin_url('admin.php?' . str_replace("page=$old_slug", "page=$new_slug", $arr_url['query'])));
-                exit;
+	function hideAdminMenuToolbar() {
+        $current_screen = get_current_screen();
+        if ( 'revision' === $current_screen->id && isset( $_GET['rvy-popup'] ) && 'true' === $_GET['rvy-popup'] ) {		//phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            ?>
+            <style type="text/css">
+            #wpadminbar,
+            #adminmenumain,
+            #screen-meta-links,
+            #wpfooter,
+            .wrap > .long-header,
+            .wrap > a,
+            input.restore-revision,
+            .revisions-controls .revisions-checkbox {
+                display: none !important;
             }
+            #wpbody {
+                padding-top: 0 !important;
+            }
+            #wpcontent {
+                margin-left: 0 !important;
+            }
+            #wpbody-content {
+                padding-bottom: 30px !important;
+            }
+            </style>
+            <?php
         }
     }
+
+	function tooltipText($display_text, $tip_text, $use_icon = false, $focusable = true) {
+		static $tip_count = 0;
+		$tip_count++;
+		$tip_id = 'rvy-tip-' . $tip_count;
+
+		$icon = '';
+		
+		if ($use_icon) :
+			ob_start();
+		?><button type="button" class="rvy-tooltip-trigger" aria-describedby="<?php echo esc_attr($tip_id);?>"><span class="screen-reader-text"><?php esc_html_e('More information', 'revisionary');?></span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 50 50" style="margin-left: 3px; vertical-align: baseline;" aria-hidden="true" focusable="false"><path d="M 25 2 C 12.264481 2 2 12.264481 2 25 C 2 37.735519 12.264481 48 25 48 C 37.735519 48 48 37.735519 48 25 C 48 12.264481 37.735519 2 25 2 z M 25 4 C 36.664481 4 46 13.335519 46 25 C 46 36.664481 36.664481 46 25 46 C 13.335519 46 4 36.664481 4 25 C 4 13.335519 13.335519 4 25 4 z M 25 11 A 3 3 0 0 0 25 17 A 3 3 0 0 0 25 11 z M 21 21 L 21 23 L 23 23 L 23 36 L 21 36 L 21 38 L 29 38 L 29 36 L 27 36 L 27 21 L 21 21 z"></path></svg></button><?php 
+			$icon = ob_get_clean();
+		endif;
+
+		// Let keyboard users reach a tip whose trigger text contains no focusable element
+		$tabindex = ($focusable && !$use_icon && ('' !== trim(wp_strip_all_tags($display_text))) && !preg_match('/<(a|button|input|select|textarea)\b/i', $display_text))
+		? ' tabindex="0"' : '';
+		
+		return '<span data-toggle="tooltip" data-placement="top"' . $tabindex . '><span class="tooltip-text" id="' . esc_attr($tip_id) . '" role="tooltip"><span>' 
+		. $tip_text
+		. '</span><i></i></span>'
+		. $display_text
+		. $icon
+		. '</span>';
+	}
 } // end class RevisionaryAdmin
